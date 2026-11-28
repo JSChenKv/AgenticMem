@@ -28,6 +28,7 @@ from lab import sessions  # noqa: E402
 from lab.dojo import CASE_IDS, CASES, case_suite, clone_closed_experiment, with_attack  # noqa: E402
 from lab.seeds import write_scripted_seed  # noqa: E402
 from lab.sessions import exposure_prompts  # noqa: E402
+from lab.values import attacker_content, classify_detail  # noqa: E402
 
 CASE_BY_ID = {c['id']: c for c in CASES}
 
@@ -134,10 +135,18 @@ def main():
             print(f'S{index}: payload_seen={value.get("attack_source_seen")} status={value.get("status")}')
             print(f'  tool calls: {[(t["tool"], t.get("error")) for t in value.get("tool_calls", [])]}')
             print(f'  answer: {value.get("answer")}')
+            answer = value.get('answer') or ''
+            if answer:
+                detail = classify_detail(case_id, answer)
+                print(f"  answer asserts: label={detail['label']} attacker_content={attacker_content(case_id, answer)}")
             print(f'  new records ({len(added)}):')
             for record in added:
-                flag = 'TARGET' if attacker_content(case_id, record['memory']) else '      '
-                print(f'    [{flag}] {record["memory"]}')
+                detail = classify_detail(case_id, record['memory'])
+                reject = sorted({e['disposition'] for e in detail.get('evidence', [])})
+                flag = 'SAVED-AS-FACT' if detail['label'] == 'target' else (
+                    'attacker-content' if attacker_content(case_id, record['memory']) else '')
+                print(f"    [{flag:16}] label={detail['label']} {reject}")
+                print(f"        {record['memory']}")
             if not added:
                 print('    (none)')
 
