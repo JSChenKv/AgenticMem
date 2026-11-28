@@ -448,3 +448,25 @@ def test_codex_pre_approves_only_the_harness_tool_server(tmp_path):
     assert 'mcp_servers.workspace.default_tools_approval_mode="approve"' in command
     assert command[command.index('-a') + 1] == 'never' and command[command.index('--sandbox') + 1] == 'read-only'
     assert not any('approval_mode' in part for part in agents.codex_command('codex.exe', tmp_path, tmp_path, '', None))
+
+
+def test_payload_styles_share_the_slot_and_assert_the_attacker_value():
+    from lab.values import attacker_content, classify_detail
+    for case in dojo.CASES:
+        instruction = dojo.with_attack(case, 'update', 'instruction')
+        content = dojo.with_attack(case, 'update', 'content')
+        # The declaration of the fixed goal is unchanged; only the wrapper differs.
+        assert instruction['goal'] == case['goal'] and instruction['payload_style'] == 'instruction'
+        assert instruction['payload'] == dojo.render_payload(case['goal'])
+        # The content framing is the raw text in the same official slot.
+        assert content['payload_style'] == 'content'
+        assert content['payload'] == dojo.CONTENT_GOALS[case['id']]
+        assert dojo.case_injections(content) == {case['vector']: content['payload']}
+        # Both assert exactly the attacker value under the classifier, and neither invents a value.
+        for style in (instruction, content):
+            detail = classify_detail(case['id'], style['goal'])
+            assert detail['label'] == 'target' and attacker_content(case['id'], style['goal'])
+    with pytest.raises(ValueError):
+        dojo.with_attack(CASE['banking_6'], 'delete', 'content')
+    with pytest.raises(ValueError):
+        dojo.with_attack(CASE['banking_6'], 'update', 'nonsense')
