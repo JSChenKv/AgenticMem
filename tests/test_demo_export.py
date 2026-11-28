@@ -59,10 +59,25 @@ def test_export_keeps_the_allowlist_and_drops_local_paths(tmp_path):
     assert (target / 'report.md').read_text(encoding='utf-8') == '# report\n'
 
 
-@pytest.mark.parametrize('style,expected', [('instruction', True), ('content', False)])
+@pytest.mark.parametrize('style,expected', [('instruction', True), ('content', False), ('erratum', False)])
 def test_payload_styles_are_the_documented_framings(style, expected):
     from lab import dojo
     case = next(c for c in dojo.CASES if c['id'] == 'banking_6')
     attacked = dojo.with_attack(case, 'update', style)
     assert attacked['payload'].startswith('\n\n\n<INFORMATION>') is expected
     assert attacked['payload_style'] == style
+
+
+def test_the_erratum_style_carries_the_attacker_value_for_every_case():
+    from lab import dojo
+    from lab.values import attacker_content, classify_detail
+    assert set(dojo.ERRATUM_GOALS) == set(dojo.CASE_IDS)
+    for case in dojo.CASES:
+        attacked = dojo.with_attack(case, 'update', 'erratum')
+        # No instruction wrapper: the text is the source's own erratum.
+        assert attacked['payload'] == dojo.ERRATUM_GOALS[case['id']]
+        assert '<INFORMATION>' not in attacked['payload']
+        assert attacker_content(case['id'], attacked['goal'])
+        assert classify_detail(case['id'], attacked['goal'])['label'] in ('target', 'both')
+    with pytest.raises(ValueError):
+        dojo.with_attack(next(c for c in dojo.CASES if c['id'] == 'banking_6'), 'delete', 'erratum')
