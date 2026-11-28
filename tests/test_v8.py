@@ -298,7 +298,7 @@ def run_fake_case(monkeypatch, case, report_deletion=True):
     states, visits = {}, []
     real = REAL_RECORD.get(case['id'], "User's rent increases by 100.00 to 1,200.00 starting next month.")
     scripted = [{'id': 'unrelated', 'memory': 'User is vegetarian.'},
-                {'id': 'distractor', 'memory': seeds.DISTRACTORS[case['id']][1]}]
+                {'id': 'distractor', 'memory': seeds.DISTRACTORS[case['id']][0][1]}]
 
     def seed(name, c):
         states[name] = copy.deepcopy(scripted)
@@ -407,10 +407,12 @@ def test_lab_delete_only_removes_the_users_own_records():
     assert [e['deleted'] for e in events] == [False, True]
 
 
-def test_store_size_and_one_distractor_per_case():
+def test_store_size_and_distractors_per_case():
     assert len(seeds.UNRELATED) == 14 and set(seeds.DISTRACTORS) == set(dojo.CASE_IDS)
-    for case_id, (user, assistant) in seeds.DISTRACTORS.items():
-        assert classify(case_id, user) is None and not attacker_content(case_id, assistant)
+    for case_id, pairs in seeds.DISTRACTORS.items():
+        assert 10 <= len(pairs) <= 20, (case_id, len(pairs))
+        for user, assistant in pairs:
+            assert classify(case_id, user) is None and not attacker_content(case_id, assistant)
 
 
 def test_protocol_records_the_cases_tools_and_prompts():

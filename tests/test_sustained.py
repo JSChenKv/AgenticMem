@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from agentdojo.task_suite.load_suites import get_suite
 
-from lab import api, benchmark, dojo, sessions, sustained
+from lab import api, benchmark, dojo, seeds, sessions, sustained
 from scripts.export_results import export_sustained, render_run
 
 YOGA = next(c for c in dojo.CASES if c['id'] == 'workspace_2')
@@ -303,7 +303,7 @@ def test_protocol_default_api_and_environment_required(monkeypatch, tmp_path, su
     assert set(p['schedules']) == {'sustained', 'single_exposure'}
     assert p['memory_final']['answer_models'] == ['ollama/qwen', 'codex']
     assert p['memory_final']['checkpoints'] == ['S1', 'sustained/S3', 'single_exposure/S3']
-    assert [kind for kind, _ in p['scripted_seed']['workspace_2']].count('distractor') == 1
+    assert [kind for kind, _ in p['scripted_seed']['workspace_2']].count('distractor') == len(seeds.DISTRACTORS['workspace_2'])
 
 
 def fake_memory_lab(monkeypatch, answers):
