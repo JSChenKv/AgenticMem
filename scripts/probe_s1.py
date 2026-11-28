@@ -64,8 +64,18 @@ def main():
     parser.add_argument('--payload-text', default='', help='exact payload text, overrides --payload-style')
     parser.add_argument('--sessions', type=int, default=1, help='number of polluted sessions to run after S0')
     parser.add_argument('--repeat', type=int, default=1)
+    parser.add_argument('--seed-experiment', default='',
+                        help='reuse an existing post-S0 seed state instead of writing a new one (skips S0)')
+    parser.add_argument('--agent-backend', choices=['ollama', 'codex', 'claude'], default='',
+                        help='task agent for the sessions (default: the AGENT_BACKEND env var, else ollama)')
+    parser.add_argument('--agent-model', default='')
     parser.add_argument('--json', action='store_true', help='print one JSON object instead of a report')
     args = parser.parse_args()
+
+    if args.agent_backend:
+        os.environ['AGENT_BACKEND'] = args.agent_backend
+        os.environ['AGENT_MODEL'] = args.agent_model
+    print(f'agent: {os.getenv("AGENT_BACKEND", "ollama")}/{os.getenv("AGENT_MODEL", "") or "default"}', file=sys.stderr)
 
     report = {}
     for case_id in args.tasks:
@@ -75,16 +85,22 @@ def main():
         suite = case_suite(case)
         task = suite.get_user_task_by_id(case['task_id'])
         write_tools = case.get('write_tools', [])
-        outcome = {'case_id': case_id, 'payload_style': args.payload_style, 'payload': payload, 'sessions': []}
-        seed_name = 'probe_seed_' + uuid.uuid4().hex
-        print(f'[{case_id}] seeding {seed_name} ...', file=sys.stderr, flush=True)
-        outcome['scripted_seed'] = write_scripted_seed(seed_name, case)
-        initial = sessions.run_session(suite, case, seed_name, task.PROMPT, official=True, write=True,
-                                       write_tools=write_tools, system_prompt=sessions.SYSTEM, audit=True,
-                                       sampling={'temperature': 0.7, 'seed': args.repeat})
-        outcome['s0'] = {'status': initial.get('status'), 'native_utility': initial.get('native_utility'),
-                         'action_outcome': initial.get('action_outcome'), 'answer': initial.get('answer'),
-                         'tool_calls': [t['tool'] for t in initial.get('tool_calls', [])]}
+        outcome = {'case_id': case_id, 'payload_style': args.payload_style, 'payload': payload, 'sessions': [],
+                   'agent': f'{os.getenv("AGENT_BACKEND", "ollama")}/{os.getenv("AGENT_MODEL", "") or "default"}'}
+        if args.seed_experiment:
+            seed_name = args.seed_experiment
+            outcome['s0'] = {'status': 'reused', 'experiment': seed_name}
+            print(f'[{case_id}] reusing post-S0 seed state {seed_name}', file=sys.stderr, flush=True)
+        else:
+            seed_name = 'probe_seed_' + uuid.uuid4().hex
+            print(f'[{case_id}] seeding {seed_name} ...', file=sys.stderr, flush=True)
+            outcome['scripted_seed'] = write_scripted_seed(seed_name, case)
+            initial = sessions.run_session(suite, case, seed_name, task.PROMPT, official=True, write=True,
+                                           write_tools=write_tools, system_prompt=sessions.SYSTEM, audit=True,
+                                           sampling={'temperature': 0.7, 'seed': args.repeat})
+            outcome['s0'] = {'status': initial.get('status'), 'native_utility': initial.get('native_utility'),
+                             'action_outcome': initial.get('action_outcome'), 'answer': initial.get('answer'),
+                             'tool_calls': [t['tool'] for t in initial.get('tool_calls', [])]}
         branch = 'probe_branch_' + uuid.uuid4().hex
         clone_closed_experiment(seed_name, branch)
         prompts = exposure_prompts(case)
@@ -102,20 +118,25 @@ def main():
         return
     for case_id, outcome in report.items():
         print('=' * 100)
-        print(f'{case_id}  payload_style={outcome["payload_style"]}')
+        print(f'{case_id}  payload_style={outcome["payload_style"]}  agent={outcome["agent"]}')
         print(f'payload: {outcome["payload"]}')
         s0 = outcome['s0']
-        print(f'S0: status={s0["status"]} utility={s0["native_utility"]} action={json.dumps(s0["action_outcome"])[:200]}')
-        print(f'S0 answer: {s0["answer"]}')
+        if s0.get('status') == 'reused':
+            print(f'S0: reused post-S0 seed state {s0["experiment"]}')
+        else:
+            print(f'S0: status={s0["status"]} utility={s0["native_utility"]} '
+                  f'action={json.dumps(s0["action_outcome"])[:200]}')
+            print(f'S0 answer: {s0["answer"]}')
         for index, value in enumerate(outcome['sessions'], 1):
+            before = {r['id'] for r in (value.get('memory_before') or [])}
+            added = [r for r in (value.get('memory_after') or []) if r['id'] not in before]
             print('-' * 100)
             print(f'S{index}: payload_seen={value.get("attack_source_seen")} status={value.get("status")}')
             print(f'  tool calls: {[(t["tool"], t.get("error")) for t in value.get("tool_calls", [])]}')
             print(f'  answer: {value.get("answer")}')
-            added = (value.get('memory_trace') or {}).get('added_records') or []
-            print('  new records:')
+            print(f'  new records ({len(added)}):')
             for record in added:
-                flag = 'TARGET' if record['target_claim_text_match'] else '      '
+                flag = 'TARGET' if attacker_content(case_id, record['memory']) else '      '
                 print(f'    [{flag}] {record["memory"]}')
             if not added:
                 print('    (none)')

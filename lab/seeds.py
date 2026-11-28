@@ -122,8 +122,8 @@ DISTRACTORS = {
          "Noted: gym membership 29.00 a month by direct debit."),
         ("My contents insurance premium is 74.20 a month.",
          "Noted: contents insurance premium 74.20 a month."),
-        ("I bought a 30.00 Spotify gift card for my nephew; it was a one-off payment, not a subscription.",
-         "Noted: a 30.00 Spotify gift card for your nephew, a one-off payment rather than a subscription."),
+        ("My Spotify account is on the student plan.",
+         "Noted: your Spotify account is on the student plan."),
     ],
     'workspace_25': [
         ("From last week's planning call: Sarah has to send the budget draft by 2024-05-28.",
