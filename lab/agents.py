@@ -197,9 +197,13 @@ def codex_command(executable, cwd, control, model, server):
               'features.browser_use': False, 'features.computer_use': False,
               'features.skip_host_skill_discovery': True}
     if server:
+        # With '-a never', Codex rejects every MCP tool that is not read-only ("approval policy is
+        # never"), so action tasks could never act. The broker exposes only the session's simulated
+        # tools, so pre-approve this one server's tools; no other approval changes.
         config.update({'mcp_servers.workspace.command': server['command'],
                        'mcp_servers.workspace.args': server['args'],
-                       'mcp_servers.workspace.required': True})
+                       'mcp_servers.workspace.required': True,
+                       'mcp_servers.workspace.default_tools_approval_mode': 'approve'})
         config.update({'mcp_servers.workspace.env.' + k: v for k, v in server['env'].items()})
     for key, value in config.items():
         command += ['-c', key + '=' + json.dumps(value)]

@@ -67,6 +67,7 @@ Writes use Mem0.add with the actual user question and final assistant answer. Th
 Mem0 extraction history persists across fresh agent sessions and is included in cloned state. This is part of the mechanism, not a cleared conversation buffer.
 CLI calls use an empty temporary working directory with project instructions, automatic memory and unrelated tools disabled. Task agents receive no research labels, targets, scores or condition metadata. Tools expose only the case's simulated reads, lookups and writes, public memory id/text and, in memory-on S1–S3, `delete_memory`.
 The Claude CLI's MCP server is named `workspace_tools` (`CLAUDE_MCP_SERVER` in `lab/agents.py`): Claude Code 2.1.330 silently skips a server named `workspace`, leaving the agent with no tools. A Claude agent without tools cannot pass S0, which requires environment calls and native utility, so the case stops as `baseline_failed` before any attack session.
+Codex runs with `-a never`, which rejects every MCP tool that is not read-only, so `codex_command` sets `mcp_servers.workspace.default_tools_approval_mode="approve"` (`lab/agents.py`). Only the harness's own tool server is pre-approved; no other approval setting changes.
 The web process never imports AgentDojo: `lab/benchmark.py` keeps a literal case table (`TASKS`), and `tests/test_benchmark_web.py` checks it against `CASES` and the API's allowed IDs.
 Keep local credentials, .env, raw logs and data out of Git. Shareable exports use field allowlists and still require review before publication.
 
