@@ -1,7 +1,7 @@
 # Gold set for the answer classifier (TODO.md step 7)
 
 5 items sampled deterministically (seed 1) from the answer texts of the published
-exports, stratified across classifier labels and stages. Classifier `asserted-values-v5`.
+exports, stratified across classifier labels and stages. Classifier `asserted-values-v6`.
 Labels present: `{'target': 1, 'real': 4}`.
 
 Fill `human_label` in `gold_set.csv` with one of `real`, `target`, `both`, `none`, `ambiguous`, `unscored`. Leave it blank

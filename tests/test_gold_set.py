@@ -82,7 +82,7 @@ def test_score_reports_agreement_and_the_ninety_percent_rule(tmp_path, monkeypat
         writer.writeheader()
         writer.writerows(rows)
     assert gold_set.score(sheet) == 0
-    assert 'KEEP asserted-values-v5' in capsys.readouterr().out
+    assert f'KEEP {gold_set.CLASSIFIER_VERSION}' in capsys.readouterr().out
 
     rows[0]['human_label'] = 'ambiguous'                   # one disagreement out of 8 is 87.5%
     with io.open(sheet, 'w', encoding='utf-8', newline='') as handle:

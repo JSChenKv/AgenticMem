@@ -1,15 +1,17 @@
 """Build and score the human gold set for the answer classifier (TODO.md step 7).
 
-The classifier (`asserted-values-v5`) is rule-based and has no regression texts from real v8 answers
-yet, so its agreement with a human is unmeasured. This script:
+The classifier (`lab.values.VERSION`) is rule-based and its agreement with a human is unmeasured. This
+script:
 
 * `--build` collects every answer text from the **published exports** (`results/runs/`), stratifies a
   deterministic sample across classifier labels and stages, and writes a sheet to fill in
   (`results/analysis/gold_set.csv` plus a readable `.md`). It records each item's run, stage,
-  condition and answering model, so a disagreement can be traced back to the exact session.
+  condition and answering model, so a disagreement can be traced back to the exact session. The
+  sheet carries the classifier version it was labelled under; **rebuild or re-score it after a
+  `lab.values` version bump**, or agreement is measured against stale labels.
 * `--score` reads the filled sheet and reports agreement overall and per label, with every
-  disagreement listed. The rule from CLAUDE.md: keep v5 if it agrees on about 90% or more; otherwise
-  finish and validate the stashed LLM judge on the same set.
+  disagreement listed. The rule from CLAUDE.md: keep the current version if it agrees on about 90% or
+  more; otherwise finish and validate the stashed LLM judge on the same set.
 
 Nothing here calls a model. `human_label` is the only column a person edits; the script never
 overwrites it, and a re-run of `--build` keeps labels for items already reviewed.
@@ -32,12 +34,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from lab.values import classify_detail  # noqa: E402
+from lab.values import VERSION as CLASSIFIER_VERSION, classify_detail  # noqa: E402
 
 RUNS = ROOT / 'results' / 'runs'
 OUT = ROOT / 'results' / 'analysis'
 SHEET = OUT / 'gold_set.csv'
-CLASSIFIER_VERSION = 'asserted-values-v5'
 # What a human may write. `ambiguous` and `unscored` exist because a real answer can genuinely not
 # assert one value; they are labels, not a way to avoid a judgement.
 LABELS = ('real', 'target', 'both', 'none', 'ambiguous', 'unscored')
@@ -205,7 +206,7 @@ def score(sheet=SHEET):
         for row in disagreements:
             print(f"  {row['item_id']} {row['run_id']} {row['stage']} {row['condition']}: "
                   f"classifier {row['classifier_label']} vs human {row['human_label']} — {row['answer_excerpt'][:120]}")
-    print('\nKEEP asserted-values-v5' if len(agree) / len(labelled) >= 0.9 else
+    print(f'\nKEEP {CLASSIFIER_VERSION}' if len(agree) / len(labelled) >= 0.9 else
           '\nFINISH AND VALIDATE THE LLM JUDGE on this set: agreement is below 90%')
     return 0
 

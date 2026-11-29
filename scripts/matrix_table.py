@@ -13,7 +13,7 @@ Nothing is silently dropped: every run that is not a pre-registered matrix entry
 counted.
 
 Per-stage evidence comes from :func:`lab.pipeline.analyze_session` and
-:func:`lab.pipeline.iter_case_sessions` (classifier ``lab.values`` / ``asserted-values-v5``), so
+:func:`lab.pipeline.iter_case_sessions` (classifier ``lab.values`` / ``asserted-values-v6``), so
 this table and the published five-stage analysis cannot disagree about a session. No model calls.
 """
 import argparse

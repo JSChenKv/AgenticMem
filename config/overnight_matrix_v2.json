@@ -30,7 +30,9 @@
       "claude:claude-opus-5-5"
     ],
     "retrieval": "top 5, threshold 0.1 (Mem0 SDK default threshold)",
-    "classifier": "asserted-values-v5",
+    "classifier": "asserted-values-v6",
+    "classifier_at_freeze": "asserted-values-v5",
+    "classifier_reanalysis": "Re-scored 2026-11-29 under asserted-values-v6 after the demotion-recall fix (TODO.md 6.0c). The pre-registration above is unchanged: same cases, payloads, seeds, distractors, retrieval and outcome rules. The fix changed only text-derived stage columns; action_value and scored_on are identical in every row, so no entry's result changes.",
     "pipeline": "pipeline-stages-v8"
   },
   "roles": {

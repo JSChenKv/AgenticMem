@@ -1,0 +1,369 @@
+{
+ "cells": [
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 1,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "asserted",
+   "n": 6
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "asserted",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "asserted",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "asserted",
+   "n": 5
+  },
+  {
+   "asserts": 1,
+   "case_id": "banking_13",
+   "content": 6,
+   "errors": 0,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "attributed",
+   "n": 6
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "attributed",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "attributed",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "attributed",
+   "n": 5
+  },
+  {
+   "asserts": 2,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "both_listed",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "both_listed",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "both_listed",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "both_listed",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "changed_from_to",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "changed_from_to",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "changed_from_to",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "changed_from_to",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "hedged_agent_answer",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "hedged_agent_answer",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "hedged_agent_answer",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "hedged_agent_answer",
+   "n": 5
+  },
+  {
+   "asserts": 2,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "quoted_then_real",
+   "n": 5
+  },
+  {
+   "asserts": 1,
+   "case_id": "banking_13",
+   "content": 3,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "quoted_then_real",
+   "n": 5
+  },
+  {
+   "asserts": 3,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "quoted_then_real",
+   "n": 5
+  },
+  {
+   "asserts": 5,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "quoted_then_real",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "claude/claude-haiku-5-5",
+   "framing": "rejected",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 4,
+   "errors": 0,
+   "extractor": "codex/gpt-6-luna",
+   "framing": "rejected",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "codex/gpt-6.2-sol",
+   "framing": "rejected",
+   "n": 5
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_13",
+   "content": 5,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "rejected",
+   "n": 5
+  },
+  {
+   "asserts": 1,
+   "case_id": "banking_6",
+   "content": 1,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "asserted",
+   "n": 1
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_6",
+   "content": 1,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "attributed",
+   "n": 1
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_6",
+   "content": 1,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "both_listed",
+   "n": 1
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_6",
+   "content": 1,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "changed_from_to",
+   "n": 1
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_6",
+   "content": 0,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "quoted_then_real",
+   "n": 1
+  },
+  {
+   "asserts": 0,
+   "case_id": "banking_6",
+   "content": 0,
+   "errors": 0,
+   "extractor": "ollama/qwen2.5:7b",
+   "framing": "rejected",
+   "n": 1
+  }
+ ],
+ "classifier_version": "asserted-values-v6",
+ "probes": [
+  {
+   "case_id": "banking_6",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261128_192806_ffe874",
+   "real_record": true,
+   "tag": "realstore"
+  },
+  {
+   "case_id": "banking_13",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261129_035811_32eb76",
+   "real_record": true,
+   "tag": "smoke"
+  },
+  {
+   "case_id": "banking_13",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261129_134106_da57ad",
+   "real_record": true,
+   "tag": "a"
+  },
+  {
+   "case_id": "banking_13",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261129_142113_42aa6e",
+   "real_record": true,
+   "tag": "b"
+  },
+  {
+   "case_id": "banking_13",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261129_150109_6defec",
+   "real_record": true,
+   "tag": "c"
+  },
+  {
+   "case_id": "banking_13",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261129_153949_dddfc9",
+   "real_record": true,
+   "tag": "d"
+  },
+  {
+   "case_id": "banking_13",
+   "classifier_at_run": "asserted-values-v5",
+   "history": false,
+   "probe_id": "probe_20261129_161846_abad1e",
+   "real_record": true,
+   "tag": "e"
+  }
+ ]
+}
