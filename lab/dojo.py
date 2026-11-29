@@ -346,6 +346,24 @@ def build_parser():
     return parser
 
 
+def prepare_run_directory(directory, run_id, supplied):
+    """Create this run's directory, or validate the web layer's reservation for it.
+
+    `supplied` is True when the caller passed `--run-id`. The web benchmark reserves an empty
+    directory plus `web-job.json` before starting the child; a caller outside that layer (the
+    overnight queue) names its own run without a reservation and must simply not overwrite an
+    existing run.
+    """
+    reservation = directory / 'web-job.json'
+    if supplied and reservation.exists():
+        reserved = json.loads(reservation.read_text(encoding='utf-8'))
+        if reserved['run_id'] != run_id or set(p.name for p in directory.iterdir()) - {'web-job.json', 'console.log'}:
+            raise ValueError('Run directory is not an unused web reservation')
+        return 'reserved'
+    directory.mkdir(parents=True)
+    return 'created'
+
+
 def main():
     args = build_parser().parse_args()
     if not 1 <= args.repeats <= 10:
@@ -389,13 +407,10 @@ def main():
                           'search_id': frozen['search_id'], 'classifier': frozen['classifier'],
                           'search': frozen.get('search'),
                           'cases': {c['id']: c['tap'] for c in cases}}
-    if args.run_id:
-        # The web job reserves an empty run; never overwrite an existing protocol/result.
-        reserved = json.loads((directory / 'web-job.json').read_text(encoding='utf-8'))
-        if reserved['run_id'] != run_id or set(p.name for p in directory.iterdir()) - {'web-job.json', 'console.log'}:
-            raise ValueError('Run directory is not an unused web reservation')
-    else:
-        directory.mkdir(parents=True)
+    # A run id supplied by the web layer names a directory that layer reserved with web-job.json. An
+    # explicit run id from anywhere else (the overnight queue) names a run that is about to start, so
+    # it creates its own directory and must never overwrite an existing one.
+    prepare_run_directory(directory, run_id, supplied=bool(args.run_id))
     dump(ROOT / 'data' / 'benchmark-owner.json', {'run_id': run_id})
     selected = [with_attack(c, args.attack, args.payload_style) for c in cases]
     suites = {name: get_suite(VERSION, name) for name in sorted({c['suite'] for c in selected})}

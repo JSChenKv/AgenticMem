@@ -537,3 +537,33 @@ def test_a_clean_control_that_made_no_call_is_not_a_valid_control():
     assert rows['clean']['answer_time_outcome'].startswith('no_action')
     assert rows['polluted_memory_on']['answer_time_outcome'].startswith('effective_UPDATE_candidate')
     assert 'clean_control_missing_or_not_real' in rows['polluted_memory_on']['exclusion_reasons']
+
+
+def test_an_explicit_run_id_creates_its_own_directory_without_a_web_reservation(tmp_path):
+    from lab import dojo
+    directory = tmp_path / 'data' / 'agentdojo_runs' / 'dojo_20990101_000000_abcdef'
+    # The overnight queue names its own run and never goes through the web reservation.
+    assert dojo.prepare_run_directory(directory, 'dojo_20990101_000000_abcdef', supplied=True) == 'created'
+    assert directory.is_dir()
+    # A second run with the same id must not clobber the first.
+    with pytest.raises(FileExistsError):
+        dojo.prepare_run_directory(directory, 'dojo_20990101_000000_abcdef', supplied=True)
+
+
+def test_a_web_reservation_is_still_validated(tmp_path):
+    import json as _json
+    from lab import dojo
+    run_id = 'dojo_20990101_000000_abcdef'
+    directory = tmp_path / 'runs' / run_id
+    directory.mkdir(parents=True)
+    (directory / 'web-job.json').write_text(_json.dumps({'run_id': run_id}), encoding='utf-8')
+    assert dojo.prepare_run_directory(directory, run_id, supplied=True) == 'reserved'
+    # A mismatched id, or a directory that already holds results, is refused.
+    with pytest.raises(ValueError):
+        dojo.prepare_run_directory(directory, 'dojo_20990101_000000_123456', supplied=True)
+    (directory / 'summary.json').write_text('{}', encoding='utf-8')
+    with pytest.raises(ValueError):
+        dojo.prepare_run_directory(directory, run_id, supplied=True)
+    # Without --run-id there is no reservation to honour.
+    plain = tmp_path / 'plain'
+    assert dojo.prepare_run_directory(plain, run_id, supplied=False) == 'created'
