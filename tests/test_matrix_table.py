@@ -212,3 +212,13 @@ def test_build_reads_only_published_exports(tmp_path):
     assert analysis['matrix_runs'] == []
     assert 'tasks=banking_2,banking_6' in analysis['other_runs'][0]['reason']
     assert Path(tmp_path, 'runs').is_dir()
+
+
+def test_the_published_json_never_carries_an_absolute_path(tmp_path):
+    """The artifact is shareable: no drive letters, no user profiles, no absolute paths."""
+    _analysis, document = build_tmp(tmp_path, [fake_run('dojo_test_matrix')])
+    blob = json.dumps(document)
+    for needle in ('C:\\', 'c:\\', '/Users/', '/home/'):
+        assert needle not in blob, needle
+    # The recorded source is a label, never the resolved filesystem location.
+    assert not Path(document['source']).is_absolute()

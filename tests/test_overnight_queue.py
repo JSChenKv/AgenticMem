@@ -1,4 +1,4 @@
-﻿"""The overnight queue runner is unattended, so its state machine must be pinned offline.
+"""The overnight queue runner is unattended, so its state machine must be pinned offline.
 
 No model calls, no subprocesses, no `data/benchmark.lock`: `execute_entry` is monkeypatched or
 `subprocess.Popen` is replaced.

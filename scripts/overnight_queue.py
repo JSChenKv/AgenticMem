@@ -1,4 +1,4 @@
-"""Unattended driver for the pre-registered overnight matrix (TODO.md Â§7.0.5).
+"""Unattended driver for the pre-registered overnight matrix (TODO.md §7.0.5).
 
 Reads the frozen matrix (`config/overnight_matrix_v2.json`, committed before the first entry), runs
 each entry as its own `python -m lab.dojo` child process, one after another (they share

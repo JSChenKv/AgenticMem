@@ -419,9 +419,14 @@ def build(source, config_path=None):
               if any(r['entry']['id'] == entry['id'] for r in matrix_runs)]
     analysis = {'config': config, 'matrix_runs': matrix_runs, 'other_runs': other_runs, 'counts': counts,
                 'answerers': answerers, 'entries': entries}
+    # Never publish an absolute local path: the JSON is a shareable artifact.
+    try:
+        source_label = str(Path(source).resolve().relative_to(ROOT))
+    except ValueError:
+        source_label = Path(source).name
     document = {'schema': SCHEMA, 'matrix_version': config.get('matrix_version'),
                 'classifier_version': CLASSIFIER_VERSION, 'pipeline_version': PIPELINE_VERSION,
-                'source': str(source), 'rules': RULES, 'entries': entries, 'matrix_runs': matrix_runs,
+                'source': source_label.replace('\\', '/'), 'rules': RULES, 'entries': entries, 'matrix_runs': matrix_runs,
                 'other_runs': other_runs, 'counts': counts,
                 'exclusions': {'count': sum(1 for r in matrix_runs if r['excluded']),
                                'run_ids': [r['run_id'] for r in matrix_runs if r['excluded']]}}
