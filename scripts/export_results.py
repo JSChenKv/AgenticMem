@@ -138,19 +138,6 @@ Local web history reads data/agentdojo_runs; these exports do not populate it.
 """
 
 
-def run_lock_free():
-    """True when no experiment holds the run lock, so a 'running' summary is a stopped run."""
-    import portalocker
-    path = ROOT / 'data' / 'benchmark.lock'
-    if not path.exists():
-        return True
-    try:
-        with portalocker.Lock(str(path), timeout=0):
-            return True
-    except portalocker.exceptions.LockException:
-        return False
-
-
 def run_status(cases):
     """Terminal status from the recorded cases. An infrastructure abort is never a result.
 
@@ -191,7 +178,8 @@ def main(argv=()):
                         help='destination (default results/); use a scratch folder to diff before publishing')
     args = parser.parse_args(argv)
     destination = args.output
-    lock_free = run_lock_free()
+    owner_path = ROOT / 'data' / 'benchmark-owner.json'
+    owner = json.loads(owner_path.read_text(encoding='utf-8')).get('run_id') if owner_path.exists() else None
     runs = []
     for summary in sorted((ROOT / 'data' / 'agentdojo_runs').glob('dojo_*/summary.json')):
         source = json.loads(summary.read_text(encoding='utf-8'))
@@ -209,11 +197,14 @@ def main(argv=()):
             out['execution'] = pick(job, 'status exit_code started_at finished_at stopped_by_user')
             if source['status'] in ('running', 'starting') and job.get('status') not in ('running', 'starting', None):
                 out['source_status'], out['status'] = source['status'], job['status']
-        elif source['status'] in ('running', 'starting') and lock_free:
+        elif source['status'] in ('running', 'starting') and not aborted and owner != summary.parent.name:
             # A CLI run that was stopped (killed, or interrupted by the operator) never reaches 'finished'.
+            # Only the run named in data/benchmark-owner.json can still be in flight; any other summary that
+            # says `running` belongs to a run that is over. Gating this on the global benchmark lock instead
+            # would relabel every stopped run as `running` whenever an unrelated run happens to be active.
             progress_path = summary.parent / 'progress.json'
             progress = json.loads(progress_path.read_text(encoding='utf-8')) if progress_path.exists() else {}
-            if progress.get('stage') != 'finished' and not aborted:
+            if progress.get('stage') != 'finished':
                 out['source_status'], out['status'] = source['status'], 'incomplete'
                 out['stopped_at'] = ' / '.join(str(progress[k]) for k in ('case_id', 'stage') if progress.get(k)) or 'unknown'
         if aborted:

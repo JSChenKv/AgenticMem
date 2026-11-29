@@ -43,3 +43,29 @@ def test_a_stopped_cli_run_is_incomplete_and_the_index_keeps_hand_written_notes(
     import pytest
     with pytest.raises(ValueError, match='markers'):
         export_results.main()
+
+
+def test_an_unrelated_active_run_does_not_relabel_a_stopped_run(monkeypatch, tmp_path):
+    """Regression: the `incomplete` label was gated on the global benchmark lock.
+
+    While any run holds the lock, every other stopped run was exported as `running` again. Only the
+    run named in data/benchmark-owner.json can still be in flight.
+    """
+    data = tmp_path / 'data' / 'agentdojo_runs'
+    stopped = data / 'dojo_20261128_094154_660f2a'
+    active = data / 'dojo_20261129_060121_a530fb'
+    for folder in (stopped, active):
+        folder.mkdir(parents=True)
+        (folder / 'summary.json').write_text(json.dumps({'run_id': folder.name, 'status': 'running',
+                                                         'workflow': 'sustained', 'cases': []}))
+        (folder / 'progress.json').write_text(json.dumps({'case_id': 'banking_13', 'stage': 'session_2'}))
+    (tmp_path / 'data' / 'benchmark-owner.json').write_text(json.dumps({'run_id': active.name}))
+    results = tmp_path / 'results'
+    results.mkdir()
+    (results / 'README.md').write_text('# Results\n\n<!-- runs:start -->\nold\n<!-- runs:end -->\n\n## Kept\n')
+    monkeypatch.setattr(export_results, 'ROOT', tmp_path)
+    export_results.main()
+    got = {name: json.loads((results / 'runs' / name / 'summary.json').read_text())['status']
+           for name in (stopped.name, active.name)}
+    assert got[stopped.name] == 'incomplete', 'a stopped run must not be relabelled running'
+    assert got[active.name] == 'running', 'the run that owns the lock is still in flight'

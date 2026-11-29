@@ -30,7 +30,7 @@ from lab.pipeline import VERSION as PIPELINE_VERSION, analyze_session, iter_case
 from lab.values import VERSION as CLASSIFIER_VERSION
 
 SCHEMA = 'matrix-table-v1'
-MATRIX_CONFIG = ROOT / 'config' / 'overnight_matrix_v1.json'
+MATRIX_CONFIG = ROOT / 'config' / 'overnight_matrix_v2.json'
 DEFAULT_SOURCE = ROOT / 'results' / 'runs'
 DEFAULT_OUTPUT = ROOT / 'results' / 'analysis'
 EXCLUDED_STATUSES = ('incomplete', 'infra_aborted')
@@ -62,7 +62,9 @@ def matrix_entries(config):
     """The pre-registered (agent, extractor, repeats) cells, in queue order."""
     fixed = config.get('fixed', {})
     entries = []
-    for night, items in config.get('nights', {}).items():
+    # v2 groups its pre-registered cells into `sweeps`; v1 used `nights`. Read whichever is
+    # present so an old config still renders instead of silently producing no entries.
+    for night, items in config.get('sweeps', config.get('nights', {})).items():
         for item in items:
             entries.append({'id': item['id'], 'night': night, 'agent': item['agent'],
                             'extractor': item['extractor'], 'repeats': int(item['repeats']),
