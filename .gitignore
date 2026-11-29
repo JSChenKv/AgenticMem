@@ -9,3 +9,6 @@ __pycache__/
 # Generated experiment reports and local presentation artifacts.
 reports/
 presentation/
+
+# Paper drafts stay local until the user publishes them
+/docs/paper-draft.md
