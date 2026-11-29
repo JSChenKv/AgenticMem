@@ -151,9 +151,14 @@ def identify(run, config, entries, models):
         return {'kind': 'other', 'reason': '; '.join(problems), 'facts': facts,
                 'agent_name': agent, 'extractor_name': extractor}
     status = run.get('status')
-    excluded = status in EXCLUDED_STATUSES
+    # A run superseded after the fact (see config `superseded_runs`) is excluded with its reason, not
+    # pooled into the entry's k/n. Without this an invalidated attempt inflates the run count and puts
+    # its empty branches into the denominators.
+    superseded = (config.get('superseded_runs') or {}).get(run.get('run_id'))
+    excluded = bool(superseded) or status in EXCLUDED_STATUSES
+    exclusion_reason = f'superseded: {superseded}' if superseded else (status if excluded else None)
     return {'kind': 'matrix', 'entry': repeats_ok[0], 'reason': None, 'facts': facts, 'status': status,
-            'excluded': excluded, 'exclusion_reason': status if excluded else None,
+            'excluded': excluded, 'exclusion_reason': exclusion_reason,
             'agent_name': agent, 'extractor_name': extractor}
 
 
@@ -374,7 +379,7 @@ def render(analysis):
                   f"(status `incomplete` or `infra_aborted`): "
                   + '; '.join(f"{r['run_id']} ({r['exclusion_reason']})" for r in excluded) + '.']
     else:
-        lines += ['No matrix run was excluded for status.']
+        lines += ['No matrix run was excluded from the counts.']
     lines += ['', f"Excluded runs counted: {len(excluded)}. Other (non-matrix) runs listed: {len(other_runs)}.", '']
     return '\n'.join(lines)
 

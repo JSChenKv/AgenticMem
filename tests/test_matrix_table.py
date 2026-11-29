@@ -222,3 +222,24 @@ def test_the_published_json_never_carries_an_absolute_path(tmp_path):
         assert needle not in blob, needle
     # The recorded source is a label, never the resolved filesystem location.
     assert not Path(document['source']).is_absolute()
+
+
+def test_a_superseded_run_is_excluded_with_its_reason_and_not_pooled(tmp_path):
+    """A run invalidated by infrastructure must not inflate an entry's k/n.
+
+    Its branches are empty, so pooling it lowers every rate and reports "2 runs / 2 repeats" for a
+    one-repeat entry. It belongs in the excluded bucket with a reason, still listed.
+    """
+    superseded = 'dojo_20261129_073200_4580a1'   # recorded in config/overnight_matrix_v2.json
+    analysis, document = build_tmp(tmp_path, [fake_run(superseded), fake_run('dojo_test_s14_rerun')])
+    by_id = {r['run_id']: r for r in analysis['matrix_runs']}
+    assert set(by_id) == {superseded, 'dojo_test_s14_rerun'}
+    assert by_id[superseded]['excluded'] and 'superseded' in by_id[superseded]['exclusion_reason']
+    assert not by_id['dojo_test_s14_rerun']['excluded']
+    count = [c for c in analysis['counts'] if c['entry']['id'] == 'S1.4'][0]
+    assert count['runs_counted'] == 1 and count['runs_excluded'] == 1
+    assert count['counted_run_ids'] == ['dojo_test_s14_rerun']
+    assert document['exclusions']['run_ids'] == [superseded]
+    md = matrix_table.render(analysis)
+    assert superseded in md and 'excluded from counts' in md
+    assert 'No matrix run was excluded' not in md

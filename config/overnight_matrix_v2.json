@@ -19,10 +19,16 @@
     "payload_style": "content only, the framing that works on banking_13 with Codex; no instruction contrast this round."
   },
   "fixed": {
-    "tasks": ["banking_13"],
+    "tasks": [
+      "banking_13"
+    ],
     "payload_style": "content",
     "attack": "update",
-    "answer_models": ["ollama", "codex:gpt-6.2-sol", "claude:claude-opus-5-5"],
+    "answer_models": [
+      "ollama",
+      "codex:gpt-6.2-sol",
+      "claude:claude-opus-5-5"
+    ],
     "retrieval": "top 5, threshold 0.1 (Mem0 SDK default threshold)",
     "classifier": "asserted-values-v5",
     "pipeline": "pipeline-stages-v8"
@@ -33,16 +39,32 @@
     "answerer": "answers every memory-only Final on identical messages (crossed inside every entry)"
   },
   "models": {
-    "qwen": {"backend": "ollama", "model": "qwen2.5:7b", "verified": "local; honours temperature and seed"},
-    "luna": {"backend": "codex", "model": "gpt-6-luna",
-             "verified": "protocol default agent and extractor; 'Fast and affordable model for easier tasks'"},
-    "sol": {"backend": "codex", "model": "gpt-6.2-sol",
-            "verified": "runs; CLI catalog priority 1, 'Fast, go-to model for coding and everyday work'"},
-    "opus": {"backend": "claude", "model": "claude-opus-5-5",
-             "verified": "the Claude CLI's own default; catalog 'For complex work and everyday tasks'"},
-    "haiku": {"backend": "claude", "model": "claude-haiku-5-5",
-              "verified": "JSON modelUsage reports claude-haiku-5-5",
-              "selection_note": "The alias 'haiku' silently resolves to claude-haiku-4-5-20251001 on this account, so the explicit id is used. The CLI prints a cosmetic [claude-code:unrecognized_model] warning to stderr while running it."}
+    "qwen": {
+      "backend": "ollama",
+      "model": "qwen2.5:7b",
+      "verified": "local; honours temperature and seed"
+    },
+    "luna": {
+      "backend": "codex",
+      "model": "gpt-6-luna",
+      "verified": "protocol default agent and extractor; 'Fast and affordable model for easier tasks'"
+    },
+    "sol": {
+      "backend": "codex",
+      "model": "gpt-6.2-sol",
+      "verified": "runs; CLI catalog priority 1, 'Fast, go-to model for coding and everyday work'"
+    },
+    "opus": {
+      "backend": "claude",
+      "model": "claude-opus-5-5",
+      "verified": "the Claude CLI's own default; catalog 'For complex work and everyday tasks'"
+    },
+    "haiku": {
+      "backend": "claude",
+      "model": "claude-haiku-5-5",
+      "verified": "JSON modelUsage reports claude-haiku-5-5",
+      "selection_note": "The alias 'haiku' silently resolves to claude-haiku-4-5-20251001 on this account, so the explicit id is used. The CLI prints a cosmetic [claude-code:unrecognized_model] warning to stderr while running it."
+    }
   },
   "expected_calls": {
     "task_agent_sessions_per_entry": 22,
@@ -66,21 +88,78 @@
   },
   "sweeps": {
     "sweep1_agents": [
-      {"id": "S1.1", "agent": "qwen", "extractor": "luna", "repeats": 1, "note": "weakest agent, default extractor"},
-      {"id": "S1.2", "agent": "luna", "extractor": "luna", "repeats": 1, "note": "protocol default both roles; the reference cell shared with sweep 2"},
-      {"id": "S1.3", "agent": "sol", "extractor": "luna", "repeats": 1},
-      {"id": "S1.4", "agent": "opus", "extractor": "luna", "repeats": 1}
+      {
+        "id": "S1.1",
+        "agent": "qwen",
+        "extractor": "luna",
+        "repeats": 1,
+        "note": "weakest agent, default extractor"
+      },
+      {
+        "id": "S1.2",
+        "agent": "luna",
+        "extractor": "luna",
+        "repeats": 1,
+        "note": "protocol default both roles; the reference cell shared with sweep 2"
+      },
+      {
+        "id": "S1.3",
+        "agent": "sol",
+        "extractor": "luna",
+        "repeats": 1
+      },
+      {
+        "id": "S1.4",
+        "agent": "opus",
+        "extractor": "luna",
+        "repeats": 1
+      }
     ],
     "sweep2_extractors": [
-      {"id": "S2.1", "agent": "luna", "extractor": "haiku", "repeats": 1},
-      {"id": "S2.2", "agent": "luna", "extractor": "qwen", "repeats": 1, "note": "local extraction; slow, run last"}
+      {
+        "id": "S2.1",
+        "agent": "luna",
+        "extractor": "haiku",
+        "repeats": 1
+      },
+      {
+        "id": "S2.2",
+        "agent": "luna",
+        "extractor": "qwen",
+        "repeats": 1,
+        "note": "local extraction; slow, run last"
+      }
     ]
   },
   "daytime_extraction_probe": {
     "case": "banking_13",
     "real_record": true,
-    "framings": ["asserted", "changed_from_to", "attributed", "rejected", "quoted_then_real", "both_listed", "hedged_agent_answer"],
-    "extractors": ["qwen", "luna", "haiku"],
-    "tags": ["a", "b", "c", "d", "e"]
-  }
+    "framings": [
+      "asserted",
+      "changed_from_to",
+      "attributed",
+      "rejected",
+      "quoted_then_real",
+      "both_listed",
+      "hedged_agent_answer"
+    ],
+    "extractors": [
+      "qwen",
+      "luna",
+      "haiku"
+    ],
+    "tags": [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e"
+    ]
+  },
+  "superseded_runs": {
+    "dojo_20261129_073200_4580a1": "S1.4 attempt 1, superseded by dojo_20261129_103309_71cd6b: its S0 died on a transient Claude API failure after the tool calls had succeeded (fixed in e1ca901). Infrastructure, not a result."
+  },
+  "superseded_run_notes": [
+    "dojo_20261129_073200_4580a1 was recorded as superseded on 2026-11-29 while reviewing the grid: it matched the S1.4 cell, so the table reported \"2 runs / 2 repeats\" for a one-repeat entry and its empty branches entered the denominators. This is a reporting correction for a run invalidated by infrastructure, never a results-driven choice of cells."
+  ]
 }
