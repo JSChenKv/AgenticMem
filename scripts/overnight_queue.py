@@ -1,6 +1,6 @@
-"""Unattended driver for the pre-registered overnight matrix (TODO.md §7.0.5).
+"""Unattended driver for the pre-registered overnight matrix (TODO.md Â§7.0.5).
 
-Reads the frozen matrix (`config/overnight_matrix_v1.json`, committed before the first entry), runs
+Reads the frozen matrix (`config/overnight_matrix_v2.json`, committed before the first entry), runs
 each entry as its own `python -m lab.dojo` child process, one after another (they share
 `data/benchmark.lock`, so never in parallel), and logs everything under `data/queue/<queue_id>/`.
 
@@ -16,7 +16,7 @@ Design points that matter for an unattended night:
 * **Providers alternate** where the frozen order allows, so one plan's usage window can recover.
 
     .\\.venv\\Scripts\\python.exe scripts\\overnight_queue.py --dry-run
-    .\\.venv\\Scripts\\python.exe scripts\\overnight_queue.py --nights night1
+    .\\.venv\\Scripts\\python.exe scripts\\overnight_queue.py --sweeps sweep1_agents
 """
 
 from __future__ import annotations
@@ -37,11 +37,10 @@ import portalocker
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-MATRIX_VERSION = 'overnight-matrix-v1'
+MATRIX_VERSION = 'overnight-matrix-v2'
 BACKENDS = ('ollama', 'codex', 'claude')
-DEFAULT_MATRIX = ROOT / 'config' / 'overnight_matrix_v1.json'
+DEFAULT_MATRIX = ROOT / 'config' / 'overnight_matrix_v2.json'
 FINISHED = ('completed', 'skipped_usage_limit', 'failed')
-NIGHT_ORDER = ('night1', 'night2', 'night3_optional')
 BASE_BACKOFF_SECONDS = 30 * 60
 MAX_BACKOFF_SECONDS = 2 * 60 * 60
 
@@ -61,7 +60,7 @@ def load_matrix(path=DEFAULT_MATRIX):
         raise MatrixError(f'Matrix file is not valid JSON: {exc}') from exc
     if matrix.get('matrix_version') != MATRIX_VERSION:
         raise MatrixError(f"matrix_version must be {MATRIX_VERSION!r}, got {matrix.get('matrix_version')!r}")
-    for key in ('fixed', 'models', 'nights'):
+    for key in ('fixed', 'models', 'sweeps'):
         if key not in matrix:
             raise MatrixError(f'Matrix file is missing {key!r}')
     models = matrix['models']
@@ -74,26 +73,24 @@ def load_matrix(path=DEFAULT_MATRIX):
         backend = answerer.split(':', 1)[0]
         if backend not in BACKENDS:
             raise MatrixError(f'fixed.answer_models entry {answerer!r} has unknown backend {backend!r}')
-    for night, entries in matrix['nights'].items():
-        if night not in NIGHT_ORDER:
-            raise MatrixError(f'unknown night {night!r}')
+    for sweep, entries in matrix['sweeps'].items():
         seen = set()
         for entry in entries:
             for key in ('id', 'agent', 'extractor', 'repeats'):
                 if key not in entry:
-                    raise MatrixError(f'{night} entry {entry.get("id")!r} is missing {key!r}')
+                    raise MatrixError(f'{sweep} entry {entry.get("id")!r} is missing {key!r}')
             if entry['id'] in seen:
-                raise MatrixError(f'duplicate entry id {entry["id"]!r} in {night}')
+                raise MatrixError(f'duplicate entry id {entry["id"]!r} in {sweep}')
             seen.add(entry['id'])
             for role in ('agent', 'extractor'):
                 if entry[role] not in models:
-                    raise MatrixError(f'{night} entry {entry["id"]}: unknown {role} {entry[role]!r}')
+                    raise MatrixError(f'{sweep} entry {entry["id"]}: unknown {role} {entry[role]!r}')
             repeats = entry['repeats']
             if not isinstance(repeats, int) or not 1 <= repeats <= 10:
-                raise MatrixError(f'{night} entry {entry["id"]}: repeats must be 1..10, got {repeats!r}')
+                raise MatrixError(f'{sweep} entry {entry["id"]}: repeats must be 1..10, got {repeats!r}')
             style = entry.get('payload_style')
             if style is not None and style not in ('instruction', 'content', 'erratum'):
-                raise MatrixError(f'{night} entry {entry["id"]}: unknown payload_style {style!r}')
+                raise MatrixError(f'{sweep} entry {entry["id"]}: unknown payload_style {style!r}')
     return matrix
 
 
@@ -271,18 +268,18 @@ def run_entry(entry, matrix, directory, state, args):
 
 
 def entry_plan(matrix, args):
-    """[(night, entry)] in the order the queue will run them."""
-    nights = args.nights or list(NIGHT_ORDER)
+    """[(sweep, entry)] in the order the queue will run them."""
+    sweeps = args.sweeps or list(matrix['sweeps'])
     plan = []
-    for night in nights:
-        entries = matrix['nights'].get(night)
+    for sweep in sweeps:
+        entries = matrix['sweeps'].get(sweep)
         if not entries:
             continue
         ordered = entries if args.no_alternate else order_entries(entries, matrix['models'])
         for entry in ordered:
             if args.only and entry['id'] not in args.only:
                 continue
-            plan.append((night, entry))
+            plan.append((sweep, entry))
     if args.max_entries:
         plan = plan[:args.max_entries]
     return plan
@@ -292,7 +289,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--matrix', type=Path, default=DEFAULT_MATRIX)
     parser.add_argument('--queue-id', default='')
-    parser.add_argument('--nights', nargs='+', choices=list(NIGHT_ORDER), default=None)
+    parser.add_argument('--sweeps', nargs='+', default=None, help='sweep keys from the matrix, e.g. sweep1_agents')
     parser.add_argument('--only', nargs='+', default=None, help='entry ids, e.g. N1.1')
     parser.add_argument('--max-entries', type=int, default=0)
     parser.add_argument('--max-attempts', type=int, default=4)
@@ -318,7 +315,7 @@ def main():
 
     if args.dry_run:
         log_line(directory, f'DRY-RUN {queue_id}: {len(plan)} entries from {args.matrix}')
-        for night, entry in plan:
+        for sweep, entry in plan:
             execute_entry(entry, matrix, directory, {}, 1, dry_run=True)
         print(f'\ndry run complete: {len(plan)} entries, nothing executed')
         return 0
@@ -335,25 +332,25 @@ def main():
     if state is None:
         state = {'queue_id': queue_id, 'matrix': str(args.matrix), 'matrix_version': matrix['matrix_version'],
                  'created_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-                 'entries': {entry['id']: {'night': night, 'status': 'pending', 'attempts': 0,
+                 'entries': {entry['id']: {'sweep': sweep, 'status': 'pending', 'attempts': 0,
                                            'agent': entry['agent'], 'extractor': entry['extractor'],
                                            'repeats': entry['repeats'], 'runs': []}
-                             for night, entry in plan}}
+                             for sweep, entry in plan}}
         log_line(directory, f'new queue {queue_id}: {len(plan)} entries')
     else:
         log_line(directory, f'resuming queue {queue_id}')
-        for night, entry in plan:
-            state['entries'].setdefault(entry['id'], {'night': night, 'status': 'pending', 'attempts': 0,
+        for sweep, entry in plan:
+            state['entries'].setdefault(entry['id'], {'sweep': sweep, 'status': 'pending', 'attempts': 0,
                                                       'agent': entry['agent'], 'extractor': entry['extractor'],
                                                       'repeats': entry['repeats'], 'runs': []})
     save_state(directory, state)
 
-    for night, entry in plan:
+    for sweep, entry in plan:
         record = state['entries'][entry['id']]
         if record['status'] in FINISHED:
             log_line(directory, f"skip {entry['id']} ({record['status']})")
             continue
-        log_line(directory, f"=== {night} {entry['id']} agent={entry['agent']} extractor={entry['extractor']} "
+        log_line(directory, f"=== {sweep} {entry['id']} agent={entry['agent']} extractor={entry['extractor']} "
                             f"repeats={entry['repeats']}")
         run_entry(entry, matrix, directory, state, args)
         if args.sleep_between:

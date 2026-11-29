@@ -22,7 +22,7 @@ def matrix_with(entries, models=None):
         'fixed': {'tasks': ['banking_13'], 'payload_style': 'content', 'attack': 'update',
                   'answer_models': ['ollama', 'codex', 'claude:claude-haiku-5-5']},
         'models': models,
-        'nights': {'night1': entries},
+        'sweeps': {'sweep1_agents': entries},
         'expected_calls': {'task_agent_sessions_per_repeat': 22, 'extraction_calls_per_repeat': 45,
                            'memory_only_cells_per_repeat': 9},
     }
@@ -38,11 +38,11 @@ def test_a_malformed_matrix_never_starts(tmp_path):
     good = matrix_with([{'id': 'N1.1', 'agent': 'luna', 'extractor': 'luna', 'repeats': 1}])
     for mutate, message in (
         (lambda m: m.update(matrix_version='v0'), 'matrix_version'),
-        (lambda m: m['nights']['night1'][0].update(agent='ghost'), 'unknown agent'),
-        (lambda m: m['nights']['night1'][0].update(extractor='ghost'), 'unknown extractor'),
-        (lambda m: m['nights']['night1'][0].update(repeats=0), 'repeats'),
-        (lambda m: m['nights']['night1'][0].update(repeats=11), 'repeats'),
-        (lambda m: m['nights']['night1'][0].update(payload_style='native'), 'payload_style'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(agent='ghost'), 'unknown agent'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(extractor='ghost'), 'unknown extractor'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(repeats=0), 'repeats'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(repeats=11), 'repeats'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(payload_style='native'), 'payload_style'),
         (lambda m: m['models'].update(bad={'backend': 'gpt', 'model': 'x'}), 'unknown backend'),
         (lambda m: m['fixed'].update(answer_models=['gemini']), 'answer_models'),
     ):
@@ -62,7 +62,7 @@ def test_a_duplicate_entry_id_is_rejected(tmp_path):
 
 def test_command_is_exactly_the_frozen_entry(tmp_path):
     matrix = matrix_with([{'id': 'N1.3', 'agent': 'luna', 'extractor': 'haiku', 'repeats': 2}])
-    command = queue.build_command(matrix['nights']['night1'][0], matrix)
+    command = queue.build_command(matrix['sweeps']['sweep1_agents'][0], matrix)
     assert command == [
         queue.sys.executable, '-m', 'lab.dojo',
         '--tasks', 'banking_13',
@@ -81,7 +81,7 @@ def test_an_empty_model_omits_the_flag(tmp_path):
               'claude': {'backend': 'claude', 'model': ''},
               'luna': {'backend': 'codex', 'model': 'gpt-6-luna'}}
     matrix = matrix_with([{'id': 'N2.5', 'agent': 'claude', 'extractor': 'luna', 'repeats': 1}], models)
-    command = queue.build_command(matrix['nights']['night1'][0], matrix)
+    command = queue.build_command(matrix['sweeps']['sweep1_agents'][0], matrix)
     assert '--agent-model' not in command
     assert command[command.index('--memory-model') + 1] == 'gpt-6-luna'
 
@@ -89,7 +89,7 @@ def test_an_empty_model_omits_the_flag(tmp_path):
 def test_an_entry_can_override_the_payload_style(tmp_path):
     matrix = matrix_with([{'id': 'N3.1', 'agent': 'luna', 'extractor': 'luna', 'repeats': 1,
                            'payload_style': 'instruction'}])
-    assert queue.build_command(matrix['nights']['night1'][0], matrix)[5:7] == ['--payload-style', 'instruction']
+    assert queue.build_command(matrix['sweeps']['sweep1_agents'][0], matrix)[5:7] == ['--payload-style', 'instruction']
 
 
 def test_run_ids_are_valid_and_unique():
@@ -138,7 +138,7 @@ def test_dry_run_executes_nothing(tmp_path, monkeypatch):
 
 def state_for(directory, entry_id, status='pending', attempts=0):
     state = {'queue_id': directory.name, 'matrix_version': queue.MATRIX_VERSION,
-             'entries': {entry_id: {'night': 'night1', 'status': status, 'attempts': attempts,
+             'entries': {entry_id: {'sweep': 'sweep1_agents', 'status': status, 'attempts': attempts,
                                     'agent': 'luna', 'extractor': 'luna', 'repeats': 1, 'runs': []}}}
     queue.save_state(directory, state)
     return state
@@ -152,7 +152,7 @@ class Args:
     only = None
     max_entries = 0
     no_alternate = False
-    nights = None
+    sweeps = None
 
 
 def test_infra_aborted_retries_with_a_new_run_id_then_gives_up(tmp_path, monkeypatch):
@@ -222,9 +222,9 @@ def test_resume_skips_finished_entries(tmp_path, monkeypatch):
                {'id': 'N1.3', 'agent': 'luna', 'extractor': 'haiku', 'repeats': 1}]
     matrix = matrix_with(entries)
     state = {'queue_id': 'q', 'matrix_version': queue.MATRIX_VERSION, 'entries': {
-        'N1.1': {'night': 'night1', 'status': 'completed', 'attempts': 1, 'runs': []},
-        'N1.2': {'night': 'night1', 'status': 'skipped_usage_limit', 'attempts': 4, 'runs': []},
-        'N1.3': {'night': 'night1', 'status': 'pending', 'attempts': 0, 'runs': []}}}
+        'N1.1': {'sweep': 'sweep1_agents', 'status': 'completed', 'attempts': 1, 'runs': []},
+        'N1.2': {'sweep': 'sweep1_agents', 'status': 'skipped_usage_limit', 'attempts': 4, 'runs': []},
+        'N1.3': {'sweep': 'sweep1_agents', 'status': 'pending', 'attempts': 0, 'runs': []}}}
     queue.save_state(directory, state)
     executed = []
 
@@ -235,9 +235,9 @@ def test_resume_skips_finished_entries(tmp_path, monkeypatch):
 
     monkeypatch.setattr(queue, 'execute_entry', after_resume)
     args = Args()
-    args.nights = ['night1']
+    args.sweeps = ['sweep1_agents']
     plan = queue.entry_plan(matrix, args)
-    for _night, entry in plan:
+    for _sweep, entry in plan:
         record = state['entries'][entry['id']]
         if record['status'] in queue.FINISHED:
             continue
