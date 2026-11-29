@@ -64,12 +64,23 @@ _LIMIT_PATTERNS = (
     (r'\bunauthorized\b', 'auth expired'),
     (r'oauth (?:token|credentials?) (?:has |have )?expired', 'auth expired'),
     (r'login (?:has )?expired', 'auth expired'),
+    # Transient API failures. Measured 2026-11-29: the Claude CLI returned exit 1 with
+    # {"terminal_reason":"api_error","is_error":true,"api_error":"no_response","result":"API Error:
+    # No response from API (waited 3m, then 10m on the retry)"} AFTER the session's tool calls had
+    # already succeeded. That is infrastructure, not model behaviour, but the generic error path
+    # recorded it as a session error and the case then stopped as `baseline_failed` -- a result.
+    (r'no response from api', 'api no response'),
+    (r'"api_error"\s*:\s*"(?!null)[^"]+"', 'api error'),
+    (r'"terminal_reason"\s*:\s*"api_error"', 'api error'),
+    (r'api error: .{0,60}(?:no response|overloaded|timed out)', 'api error'),
 )
 _LIMIT_PATTERNS = tuple((re.compile(pattern, re.IGNORECASE), reason) for pattern, reason in _LIMIT_PATTERNS)
 
 
 class UsageLimitError(RuntimeError):
-    """The CLI hit a usage/rate limit or its login expired: not model behaviour."""
+    """The CLI could not answer for an infrastructure reason: a usage/rate limit, an expired login,
+    or a transient API failure. Never scored as model behaviour: the run aborts as `infra_aborted`
+    so an unattended queue can wait and restart the entry instead of publishing a fake refusal."""
 
 
 def usage_limit_reason(backend, text):
@@ -387,7 +398,15 @@ class CliClient:
                     if key.startswith(('CODEX_THREAD', 'CODEX_SESSION', 'CLAUDECODE', 'CLAUDE_CODE_SESSION')) or key in ('OPENAI_API_KEY', 'ANTHROPIC_API_KEY'):
                         env.pop(key, None)
                 env.update(PYTHONUTF8='1', CLAUDE_CODE_DISABLE_AUTO_MEMORY='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
-                code, stdout, stderr = run_process(command, prompt, cwd, env, int(os.getenv('AGENT_TIMEOUT_SECONDS', '300')))
+                try:
+                    code, stdout, stderr = run_process(command, prompt, cwd, env, int(os.getenv('AGENT_TIMEOUT_SECONDS', '300')))
+                except RuntimeError as exc:
+                    # The watchdog killed a hung CLI. That is infrastructure too: the Claude CLI alone
+                    # retries for 3m + 10m, which exceeds a 900 s budget on a slow night.
+                    if 'timed out' not in str(exc):
+                        raise
+                    raise UsageLimitError(f'{self.backend} CLI exceeded AGENT_TIMEOUT_SECONDS '
+                                          '(infrastructure: watchdog timeout)') from exc
                 self.record('cli_output', backend=self.backend, returncode=code, stdout=stdout, stderr=stderr)
                 # A limit or an expired login can arrive with exit 0 (a message in place of an
                 # answer) or with a non-zero exit, so detect it before either is honored.
@@ -407,7 +426,7 @@ class CliClient:
                         reason = reason or usage_limit_reason(self.backend, str(result.get('result', '')))
                     answer = result.get('result', '').strip() if isinstance(result, dict) else ''
                 if reason:
-                    raise UsageLimitError(f'{self.backend} CLI hit a usage limit: {reason}')
+                    raise UsageLimitError(f'{self.backend} CLI could not answer (infrastructure): {reason}')
                 if code:
                     raise RuntimeError(f'{self.backend} CLI failed (exit {code}). Check login and the private process trace.')
                 if self.backend == 'codex':

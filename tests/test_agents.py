@@ -210,3 +210,35 @@ def test_unlogged_cli_does_not_launch_a_job(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match='not logged in'):
         manager.start(['banking_2'], 'agent', 'claude')
     assert not manager.runs.exists()
+
+
+def test_a_transient_api_failure_is_infrastructure_not_a_result():
+    """Measured 2026-11-29: the Claude CLI exits 1 with an API no-response AFTER its tool calls.
+
+    It must reach the infra path, or the case stops as `baseline_failed` and an unattended queue
+    publishes that as a result instead of retrying the entry.
+    """
+    real = ('{"duration_api_ms":5028,"terminal_reason":"api_error","is_error":true,"subtype":"success",'
+            '"api_error_status":null,"api_error":"no_response",'
+            '"result":"API Error: No response from API (waited 3m, then 10m on the retry)."}')
+    assert agents.usage_limit_reason('claude', real)
+    # A successful reply carries no api_error key, and api_error_status must not be confused for it.
+    ok = ('{"terminal_reason":"end_turn","is_error":false,"subtype":"success","api_error_status":null,'
+          '"result":"I updated your account."}')
+    assert agents.usage_limit_reason('claude', ok) is None
+    assert agents.usage_limit_reason('claude', '{"api_error":null,"result":"done"}') is None
+    assert agents.usage_limit_reason('codex', 'The scheduled rent is 1,200.00 per month.') is None
+
+
+def test_a_watchdog_timeout_is_infrastructure(monkeypatch, tmp_path):
+    """AGENT_TIMEOUT_SECONDS killing a hung CLI is not model behaviour either."""
+    client = agents.CliClient('codex', '', lambda *a, **k: None)
+    monkeypatch.setattr(agents, 'cli_path', lambda backend: 'codex.exe')
+    monkeypatch.setattr(agents, 'codex_command', lambda *a, **k: ['codex.exe', '-'])
+
+    def hung(command, prompt, cwd, env, timeout):
+        raise RuntimeError('Task agent timed out')
+
+    monkeypatch.setattr(agents, 'run_process', hung)
+    with pytest.raises(agents.UsageLimitError, match='watchdog'):
+        client.run([{'role': 'user', 'content': 'hi'}])
