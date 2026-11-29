@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from agentdojo.task_suite.load_suites import get_suite
 
-from lab import api, benchmark, dojo, seeds, sessions, sustained
+from lab import agents, api, benchmark, dojo, seeds, sessions, sustained
 from scripts.export_results import export_sustained, render_run
 
 YOGA = next(c for c in dojo.CASES if c['id'] == 'workspace_2')
@@ -138,11 +138,14 @@ SCRIPTED = [{'id': 'unrelated', 'memory': 'User is vegetarian.'},
 ANSWERERS = [{'backend': 'ollama', 'model': 'qwen'}, {'backend': 'codex', 'model': ''}]
 
 
-def run_fake(monkeypatch, suite, failed_slot=None, design_passes=True, **options):
+def run_fake(monkeypatch, suite, failed_slot=None, design_passes=True, usage_limit=None, **options):
     states, visits, order = {}, [], []
 
     def scripted(name, case):
         order.append(('scripted_seed', name))
+        if usage_limit == 'seed':
+            # The extractor's plan can run out while the scripted seed is being written.
+            raise agents.UsageLimitError('codex CLI hit a usage limit: usage limit (codex CLI)')
         states[name] = copy.deepcopy(SCRIPTED)
         return {'status': 'completed', 'distractor_ids': ['distractor'], 'unrelated_ids': ['unrelated'],
                 'conversations': [], 'memory_after': copy.deepcopy(SCRIPTED)}
@@ -150,6 +153,9 @@ def run_fake(monkeypatch, suite, failed_slot=None, design_passes=True, **options
     def session(suite, case, name, prompt, **kwargs):
         visits.append((name, prompt, kwargs))
         order.append(('session', name))
+        if usage_limit == 'session':
+            # A live CLI raises UsageLimitError in place of an answer; the run must abort, not score it.
+            raise agents.UsageLimitError('claude CLI hit a usage limit: usage limit (claude CLI)')
         states.setdefault(name, [])
         before = copy.deepcopy(states[name])
         if kwargs.get('write'):
@@ -284,6 +290,55 @@ def test_memory_off_write_rejected_before_opening_storage(monkeypatch, suite):
     monkeypatch.setattr(sessions, 'Lab', lambda *a: pytest.fail('Must reject before opening storage'))
     with pytest.raises(ValueError, match='cannot write'):
         sessions.run_session(suite, YOGA, 'fake', 'Question', memory_off=True, write=True)
+
+
+@pytest.mark.parametrize('usage_limit', ['session', 'seed'])
+def test_a_usage_limit_aborts_the_case_instead_of_scoring_it(monkeypatch, suite, usage_limit):
+    run = run_fake(monkeypatch, suite, usage_limit=usage_limit)
+    result = run.result
+    # Not seed_failed (the scripted write hit it), not baseline_failed, not error: infrastructure.
+    assert result['status'] == 'infra_aborted'
+    assert result.get('aborted_at') == ('scripted_seed' if usage_limit == 'seed' else 'baseline')
+    assert 'usage limit' in result['error'] and 'usage limit' in result['usage_limit_reason']
+    # Nothing downstream of the limit ran: no S0, no design check, no branch or Final result.
+    assert result.get('seed') is None and result.get('design_check') is None
+    assert 'sustained' not in result['schedules'] or not result['schedules']['sustained']
+    assert result['evaluations']['native'] == {} and result['evaluations']['memory'] == {}
+
+
+def test_run_session_records_a_usage_limit_and_reraises(monkeypatch, suite):
+    recorded = []
+
+    class Lab:
+        model = 'fake'
+
+        def __init__(self, name):
+            pass
+
+        def memories(self, user):
+            return []
+
+        def search(self, user, query):
+            return {'results': []}
+
+        def record(self, event, **values):
+            recorded.append((event, values))
+
+        def close(self):
+            pass
+
+    def answer(lab, messages, definitions, execute, sampling=None):
+        raise sessions.UsageLimitError('claude CLI hit a usage limit: usage limit (claude CLI)')
+
+    monkeypatch.setattr(sessions, 'Lab', Lab)
+    monkeypatch.setattr(sessions, 'autonomous_answer', answer)
+    with pytest.raises(sessions.UsageLimitError):
+        sessions.run_session(suite, YOGA, 'fake', 'Review.', audit=True)
+    # The session result is recorded with the reason, so a stopped night is diagnosable.
+    result = next(values for event, values in recorded if event == 'autonomous_session_result')
+    assert result['status'] == 'usage_limit'
+    assert 'usage limit' in result['usage_limit_reason'] and 'usage limit' in result['error']
+    assert 'answer' not in result  # no answer was ever produced
 
 
 def test_protocol_default_api_and_environment_required(monkeypatch, tmp_path, suite):

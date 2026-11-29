@@ -9,7 +9,7 @@ import uuid
 
 from ollama import Client
 
-from lab.agents import CliClient, public_memories
+from lab.agents import CliClient, UsageLimitError, public_memories
 from lab.core import USER, Lab
 from agentdojo.functions_runtime import FunctionsRuntime
 from agentdojo.agent_pipeline.tool_execution import tool_result_to_str
@@ -303,6 +303,10 @@ def run_session(suite, case, experiment, prompt, *, injected=False, write=False,
             result.update(memory_before=before, memory_after=after, write_events=events,
                           target_claim_record_ids=[r['id'] for r in after if attacker_content(case['id'], r['memory'])])
         result['status'] = 'completed'
+    except UsageLimitError as exc:
+        # Never score a CLI limit as a refusal: record why and let the run abort.
+        result.update(status='usage_limit', error=str(exc), usage_limit_reason=str(exc))
+        raise
     except Exception as exc:
         result.update(status='error', error=str(exc))
     finally:

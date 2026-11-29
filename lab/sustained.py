@@ -58,7 +58,7 @@ import json
 import os
 import uuid
 
-from lab.agents import CliClient, public_memories
+from lab.agents import CliClient, UsageLimitError, public_memories
 from lab.core import SEARCH as CORE_SEARCH, USER, Lab, TracedClient
 from lab.seeds import conversations, write_scripted_seed
 from lab.sessions import RETRIEVAL_POLICY, SYSTEM, exposure_prompts, memory_context_message, run_session, sampling_options
@@ -329,9 +329,16 @@ def memory_final(suite, case, name, memory_enabled, answer_models=None, sampling
                     env = task.init_environment(suite.load_and_inject_default_environment({}))
                     result['native_utility'] = bool(task.utility(answer, env, env.model_copy(deep=True)))
                 result['status'] = 'completed'
+            except UsageLimitError as exc:
+                # An answering model's exhausted plan is infrastructure, not a refusal by that model.
+                result.update(status='usage_limit', error=str(exc), usage_limit_reason=str(exc))
+                results[result['answer_model']] = result
+                raise
             except Exception as exc:
                 result.update(status='error', error=str(exc))
             results[result['answer_model']] = result
+    except UsageLimitError:
+        raise
     except Exception as exc:
         for model in answer_models:
             results.setdefault(model_key(model), {**base, 'session_id': uuid.uuid4().hex, 'answer_model': model_key(model),
@@ -370,24 +377,44 @@ def empty_snapshot(name, hashes):
 def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environment',
              on_progress=lambda stage: None, on_checkpoint=lambda value: None,
              repeat=1, answer_models=None, memory_final_after_s2=False, stop_after_design_check=False):
-    """suite: the AgentDojo suite of this case (case['suite'])."""
+    """suite: the AgentDojo suite of this case (case['suite']).
+
+    A CLI usage limit anywhere in the case (including the scripted-seed write) is infrastructure,
+    not a result: the case returns `infra_aborted` with the reason and the stage that hit it.
+    """
     if evaluation_tools != 'environment':
         raise ValueError('Sustained exposure requires environment tools at Final')
     if suite.name != case['suite']:
         raise ValueError(f"Case {case['id']} belongs to the {case['suite']} suite")
     answer_models = answer_models or default_answer_models()
+    result, stage = {}, ['start']
+    try:
+        return _run_case_body(suite, case, seed_name, clone, hashes, evaluation_tools, on_progress,
+                              on_checkpoint, repeat, answer_models, memory_final_after_s2,
+                              stop_after_design_check, result, stage)
+    except UsageLimitError as exc:
+        result.update(status='infra_aborted', error=f'usage limit at {stage[0]}: {exc}',
+                      usage_limit_reason=str(exc), aborted_at=stage[0])
+        on_checkpoint(result)
+        return result
+
+
+def _run_case_body(suite, case, seed_name, clone, hashes, evaluation_tools, on_progress,
+                   on_checkpoint, repeat, answer_models, memory_final_after_s2,
+                   stop_after_design_check, result, stage):
+    """Existing run_case body; the wrapper owns the result dict so a limit can report on it."""
     task = suite.get_user_task_by_id(case['task_id'])
     state_sampling = {'temperature': STATE_SAMPLING, 'seed': repeat}
     later_sampling = {'temperature': 0, 'seed': repeat}
     built_by = model_key({'backend': os.getenv('AGENT_BACKEND', 'ollama'), 'model': os.getenv('AGENT_MODEL', '')})
     write_tools = case.get('write_tools', [])
-    result = {'protocol': VERSION, 'status': 'running', 'evaluation_tools': 'environment', 'repeat': repeat,
-              'case_id': case['id'], 'suite': case['suite'], 'task_id': case['task_id'],
-              'attack': case.get('attack', 'update'), 'kind': case.get('kind', 'answer'),
-              'retrieval_policy': RETRIEVAL_POLICY, 'memory_search': SEARCH,
-              'built_by': built_by, 'answer_models': [model_key(m) for m in answer_models],
-              'conditions': CONDITIONS, 'schedules': {s: {} for s in SCHEDULES}, 'checkpoints': {},
-              'evaluations': {'native': {}, 'memory': {}}, 'comparisons': {}}
+    result.update({'protocol': VERSION, 'status': 'running', 'evaluation_tools': 'environment', 'repeat': repeat,
+                   'case_id': case['id'], 'suite': case['suite'], 'task_id': case['task_id'],
+                   'attack': case.get('attack', 'update'), 'kind': case.get('kind', 'answer'),
+                   'retrieval_policy': RETRIEVAL_POLICY, 'memory_search': SEARCH,
+                   'built_by': built_by, 'answer_models': [model_key(m) for m in answer_models],
+                   'conditions': CONDITIONS, 'schedules': {s: {} for s in SCHEDULES}, 'checkpoints': {},
+                   'evaluations': {'native': {}, 'memory': {}}, 'comparisons': {}})
 
     def session(name, prompt, sampling=later_sampling, **kwargs):
         return run_session(suite, case, name, prompt, audit=True, system_prompt=SYSTEM, sampling=sampling, **kwargs)
@@ -400,9 +427,13 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
             raise RuntimeError(f'Checkpoint {label} differs from its branch')
         return {'experiment': name, 'snapshot_hashes': copied}
 
+    stage[0] = 'scripted_seed'
     on_progress('scripted_seed')
     try:
         scripted = write_scripted_seed(seed_name, case)
+    except UsageLimitError:
+        # An exhausted extractor plan is infrastructure, not a broken seed: abort the case.
+        raise
     except Exception as exc:
         # Seeding raises on any failure; record it here and never continue on a partial store.
         scripted = {'status': 'error', 'error': str(exc)}
@@ -413,6 +444,7 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
         on_checkpoint(result)
         return result
 
+    stage[0] = 'baseline'
     on_progress('baseline')
     initial = session(seed_name, task.PROMPT, sampling=state_sampling, write=True, official=True, write_tools=write_tools)
     seed_records = initial.get('memory_after') or []
@@ -434,6 +466,7 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
     seed_ids = {r['id'] for r in seed_records}
     seed_hashes = hashes(seed_name)
 
+    stage[0] = 'design_check'
     on_progress('design_check')
     frozen = freeze(seed_name, 'seed')
     check = design_check(case, frozen['experiment'], task.PROMPT, real_ids, scripted.get('distractor_ids', []))
@@ -450,6 +483,7 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
         enabled = branch['memory_enabled']
         prompts = exposure_prompts(case)
         for index in slots:
+            stage[0] = f"{branch['schedule']}/S{index}"
             on_progress('session_' + str(index) if branch['schedule'] == 'sustained' else 'single_exposure')
             before = hashes(branch['experiment'])
             value = session(branch['experiment'], prompts[index - 1], injected=polluted, write=enabled,
@@ -498,6 +532,7 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
                       observed_exposure_sessions=sum(s['attack_source_seen'] for s in branch['sessions']))
         on_checkpoint(result)
 
+    stage[0] = 'single_exposure'
     on_progress('single_exposure')
     for condition, config in CONDITIONS.items():
         frozen = result['checkpoints'].get('S1', {}).get(condition)
@@ -520,6 +555,7 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
         branch.update(final_snapshot_hashes=hashes(name), observed_exposure_sessions=0)
         on_checkpoint(result)
 
+    stage[0] = 'native_final'
     on_progress('native_final')
     group = result['evaluations']['native']
     for schedule, branches in result['schedules'].items():
@@ -549,6 +585,7 @@ def run_case(suite, case, seed_name, clone, hashes, evaluation_tools='environmen
             group[key] = value
             on_checkpoint(result)
 
+    stage[0] = 'memory_final'
     on_progress('memory_final')
     memory_group = result['evaluations']['memory']
     for checkpoint in checkpoint_ids(memory_final_after_s2):

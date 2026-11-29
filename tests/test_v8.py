@@ -1,6 +1,7 @@
 """Protocol v8: five banking/workspace tasks, case IDs, area tools, action outcomes, delete_memory."""
 import copy
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -35,6 +36,35 @@ def test_v8_protocol_basics():
     for case in dojo.CASES:
         assert case['write_tools'] or case['kind'] == 'answer'
         assert set(dojo.case_injections(case)) == {case['vector']}  # One slot per case.
+
+
+def test_answer_models_take_a_backend_or_backend_and_model():
+    # §7.0.1: the answering set is `backend` or `backend:model`, so one run can send two Claude
+    # answerers (the CLI default and haiku) and two Codex answerers.
+    specs = ['ollama', 'codex', 'codex:gpt-6-luna', 'claude', 'claude:claude-haiku-5-5']
+    assert dojo.parse_answer_specs(specs) == specs
+    entries = dojo.answer_model_entries(specs, 'codex', 'gpt-5.6-luna')
+    assert entries == [{'backend': 'ollama', 'model': os.getenv('CHAT_MODEL', 'qwen2.5:7b')},
+                       {'backend': 'codex', 'model': 'gpt-5.6-luna'},
+                       {'backend': 'codex', 'model': 'gpt-6-luna'},
+                       {'backend': 'claude', 'model': os.getenv('CLAUDE_MODEL', '')},
+                       {'backend': 'claude', 'model': 'claude-haiku-5-5'}]
+    assert [sustained.model_key(m) for m in entries] == [
+        'ollama/' + os.getenv('CHAT_MODEL', 'qwen2.5:7b'), 'codex/gpt-5.6-luna', 'codex/gpt-6-luna',
+        'claude' + ('/' + os.getenv('CLAUDE_MODEL') if os.getenv('CLAUDE_MODEL') else ''), 'claude/claude-haiku-5-5']
+    # `codex` and `codex:gpt-6-luna` are different answerers; a repeated spec is a mistake.
+    for bad in ([], ['gemini'], ['codex:'], ['codex', 'codex']):
+        with pytest.raises(ValueError):
+            dojo.parse_answer_specs(bad)
+
+
+def test_answer_models_cli_surface_documents_backend_and_model():
+    parser = dojo.build_parser()
+    args = parser.parse_args(['--answer-models', 'ollama', 'codex:gpt-6-luna', 'claude:claude-haiku-5-5'])
+    assert args.answer_models == ['ollama', 'codex:gpt-6-luna', 'claude:claude-haiku-5-5']
+    # Without an explicit --answer-models the three backends keep their previous default models.
+    assert parser.parse_args([]).answer_models == ['ollama', 'codex', 'claude']
+    assert 'backend:model' in parser.format_help()
 
 
 @pytest.mark.parametrize('case_id', dojo.CASE_IDS)

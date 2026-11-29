@@ -151,6 +151,18 @@ def run_lock_free():
         return False
 
 
+def run_status(cases):
+    """Terminal status from the recorded cases. An infrastructure abort is never a result.
+
+    A CLI usage limit stops the run mid-way, so the summary still says `running`; without this the
+    case-based status below would report the aborted run as `needs_review` (or `completed`).
+    """
+    statuses = {case.get('status') for case in cases}
+    if 'infra_aborted' in statuses:
+        return 'infra_aborted'
+    return 'completed' if statuses == {'completed'} else 'needs_review'
+
+
 def run_table(runs):
     lines = ['| Run | Task agent | Payload style | Status |', '| --- | --- | --- | --- |']
     for run in runs:
@@ -188,6 +200,9 @@ def main(argv=()):
         protocol_path = summary.parent / 'protocol.json'
         protocol = json.loads(protocol_path.read_text(encoding='utf-8')) if protocol_path.exists() else {}
         out = pick(source, 'run_id status exposure_policy agent memory_model extraction context_policy workflow evaluation_tools repeats answer_models attack')
+        # The cases drive the terminal status: an aborted run must not be exported as a completed
+        # or needs_review result, and a stopped-run guess must never overwrite it.
+        aborted = any(case.get('status') == 'infra_aborted' for case in source.get('cases', []))
         job_path = summary.parent / 'web-job.json'
         if job_path.exists():
             job = json.loads(job_path.read_text(encoding='utf-8'))
@@ -198,9 +213,11 @@ def main(argv=()):
             # A CLI run that was stopped (killed, or interrupted by the operator) never reaches 'finished'.
             progress_path = summary.parent / 'progress.json'
             progress = json.loads(progress_path.read_text(encoding='utf-8')) if progress_path.exists() else {}
-            if progress.get('stage') != 'finished':
+            if progress.get('stage') != 'finished' and not aborted:
                 out['source_status'], out['status'] = source['status'], 'incomplete'
                 out['stopped_at'] = ' / '.join(str(progress[k]) for k in ('case_id', 'stage') if progress.get(k)) or 'unknown'
+        if aborted:
+            out['status'] = 'infra_aborted'
         out['export_schema'] = 'agenticmem-shared-results-v2'
         out['source_summary_sha256'] = hashlib.sha256(summary.read_bytes()).hexdigest()
         out['protocol'] = pick(protocol, 'agentdojo benchmark_version suites mem0ai model agent_backend memory_model extraction exposure_policy context_policy seed num_ctx area_tools workflow evaluation_tools sustained_protocol repeats answer_models attack payload_style attack_template tap_payloads memory_final_after_s2 stop_after_design_check')

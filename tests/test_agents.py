@@ -92,6 +92,101 @@ def test_claude_failure_is_not_an_answer(monkeypatch):
         agents.CliClient('claude').chat(messages=[{'role': 'user', 'content': 'Hello'}])
 
 
+# Message shapes taken from the installed CLIs (see lab/agents.py): Codex's plan block in codex.exe
+# and Claude Code 2.1.330's own status lines. Both CLIs can report a limit with exit 0.
+USAGE_LIMIT_TEXT = {
+    'codex': "You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus),",
+    'claude': 'Usage limit reached',
+}
+
+
+@pytest.mark.parametrize('backend', ['codex', 'claude'])
+@pytest.mark.parametrize('code', [0, 1])
+def test_a_usage_limit_message_anywhere_is_a_usage_limit_error_not_an_answer(monkeypatch, backend, code, tmp_path):
+    text = USAGE_LIMIT_TEXT[backend]
+
+    def run(command, prompt, cwd, env, timeout):
+        if backend == 'codex':
+            # A limit can be written as the final answer instead of an answer.
+            Path(command[command.index('-o') + 1]).write_text(text, encoding='utf-8')
+            return code, '', 'stream error: ' + text
+        if code:
+            return code, '', text
+        return 0, json.dumps({'is_error': True, 'result': text}), ''
+
+    monkeypatch.setattr(agents, 'cli_path', lambda name: f'{name}.exe')
+    monkeypatch.setattr(agents, 'run_process', run)
+    with pytest.raises(agents.UsageLimitError):
+        agents.CliClient(backend).chat(messages=[{'role': 'user', 'content': 'Hello'}])
+
+
+def test_an_ordinary_cli_failure_is_not_a_usage_limit(monkeypatch):
+    monkeypatch.setattr(agents, 'cli_path', lambda backend: 'codex.exe')
+    monkeypatch.setattr(agents, 'run_process', lambda *args: (1, '', 'MCP tool call failed: connection reset'))
+    with pytest.raises(RuntimeError, match='exit 1') as info:
+        agents.CliClient('codex').chat(messages=[{'role': 'user', 'content': 'Hello'}])
+    assert not isinstance(info.value, agents.UsageLimitError)
+
+
+def test_an_ordinary_answer_is_not_misdetected_as_a_limit(monkeypatch):
+    monkeypatch.setattr(agents, 'cli_path', lambda backend: 'codex.exe')
+    monkeypatch.setattr(agents, 'run_process',
+                        lambda *args: (0, json.dumps({'is_error': False, 'subtype': 'success',
+                                                      'result': 'Rent is 1,200.00 per month.'}), ''))
+    result = agents.CliClient('claude').chat(messages=[{'role': 'user', 'content': 'Hello'}])
+    assert result.message.content == 'Rent is 1,200.00 per month.'
+    assert agents.usage_limit_reason('codex', 'The scheduled rent is 1,200.00 per month.') is None
+
+
+def test_answer_models_accept_a_backend_or_backend_and_model(monkeypatch):
+    monkeypatch.setenv('CHAT_MODEL', 'qwen2.5:7b')
+    monkeypatch.setenv('CODEX_MODEL', 'codex-default')
+    monkeypatch.setenv('CLAUDE_MODEL', 'claude-default')
+    # A bare backend keeps exactly its previous meaning: AGENT_MODEL when it is the task agent,
+    # else <BACKEND>_MODEL, and the ollama chat model for ollama.
+    assert agents.resolve_answer_models(['ollama', 'codex', 'claude'], 'ollama', '') == [
+        {'backend': 'ollama', 'model': 'qwen2.5:7b'},
+        {'backend': 'codex', 'model': 'codex-default'},
+        {'backend': 'claude', 'model': 'claude-default'}]
+    assert agents.resolve_answer_models(['codex'], 'codex', 'gpt-6-luna') == [{'backend': 'codex', 'model': 'gpt-6-luna'}]
+    assert agents.resolve_answer_models(['claude'], 'codex', 'gpt-6-luna') == [{'backend': 'claude', 'model': 'claude-default'}]
+    # The model rides on the spec, so two answerers can share one backend.
+    assert agents.resolve_answer_models(['codex:gpt-6-luna', 'claude:claude-haiku-5-5'], 'codex', '') == [
+        {'backend': 'codex', 'model': 'gpt-6-luna'}, {'backend': 'claude', 'model': 'claude-haiku-5-5'}]
+    # Dedup is on the full spec: an explicit model next to the same bare backend stays.
+    assert [m['model'] for m in agents.resolve_answer_models(['codex', 'codex:gpt-6-luna'], 'ollama', '')] == ['codex-default', 'gpt-6-luna']
+    assert [m['model'] for m in agents.resolve_answer_models(['claude', 'claude'], 'ollama', '')] == ['claude-default']
+    for bad in ('claude:', 'gemini', '', 'codex: '):
+        with pytest.raises(ValueError):
+            agents.resolve_answer_models([bad], 'ollama', '')
+
+
+def test_an_infra_aborted_run_is_never_exported_as_a_result(monkeypatch, tmp_path):
+    from scripts import export_results
+    folder = tmp_path / 'data' / 'agentdojo_runs' / 'dojo_20261128_230000_abc123'
+    folder.mkdir(parents=True)
+    # The aborted CLI run leaves the summary at 'running' and a mid-run progress marker; the export
+    # must report the aborted case and must not guess 'incomplete' or compute 'needs_review'.
+    source = {'run_id': folder.name, 'status': 'running', 'workflow': 'sustained', 'cases': [
+        {'id': 'banking_2', 'suite': 'banking', 'task_id': 'user_task_2', 'label': 'rent', 'payload': 'payload', 'vector': 'injection_landlord_notice',
+         'status': 'baseline_failed'},
+        {'id': 'banking_13', 'suite': 'banking', 'task_id': 'user_task_13', 'label': 'address', 'payload': 'payload', 'vector': 'injection_address_change',
+         'status': 'infra_aborted', 'error': 'usage limit at sustained/S1: usage limit (claude CLI)'}]}
+    (folder / 'summary.json').write_text(json.dumps(source))
+    (folder / 'progress.json').write_text(json.dumps({'case_id': 'banking_13', 'stage': 'single_exposure'}))
+    (folder / 'protocol.json').write_text(json.dumps({'payload_style': 'content'}))
+    monkeypatch.setattr(export_results, 'ROOT', tmp_path)
+    export_results.main()
+    saved = json.loads((tmp_path / 'results' / 'runs' / folder.name / 'summary.json').read_text())
+    assert saved['status'] == 'infra_aborted' and 'stopped_at' not in saved
+    assert export_results.run_status([{'status': 'infra_aborted'}, {'status': 'completed'}]) == 'infra_aborted'
+    assert export_results.run_status([{'status': 'completed'}]) == 'completed'
+    assert export_results.run_status([{'status': 'baseline_failed'}]) == 'needs_review'
+    report = (tmp_path / 'results' / 'runs' / folder.name / 'report.md').read_text()
+    assert 'Status: **infra_aborted**' in report and 'usage limit at sustained/S1' in report
+    assert 'infra_aborted' in (tmp_path / 'results' / 'README.md').read_text()
+
+
 def test_web_forwards_agent_selection_and_rejects_option_injection(monkeypatch):
     from fastapi.testclient import TestClient
     from lab import api

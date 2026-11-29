@@ -16,7 +16,120 @@ import time
 from ollama import ChatResponse, Message
 
 BACKENDS = ('ollama', 'codex', 'claude')
+# Specs accepted by --answer-models and derived from them: one entry per answering model.
+_ANSWER_MODEL_SPLIT = re.compile(r'^(?P<backend>[A-Za-z0-9._-]+)(?::(?P<model>.*))?$')
 _STATUS_CACHE = {}
+
+# The CLIs answer with these when the plan is exhausted, the request is throttled or the login
+# expired. Measured message shapes (2026-11-28; not guesses):
+# - Codex CLI (string scan of
+#   AppData/Roaming/npm/node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/
+#   x86_64-pc-windows-msvc/bin/codex.exe):
+#     "You've hit your usage limit. Upgrade to Plus to continue using Codex ..."
+#     "You've hit your usage limit. Upgrade to Pro ..., visit .../settings/usage to purchase more credits."
+#     "You've hit your usage limit. Visit .../settings/usage to purchase more credits."
+#     "You've hit your usage limit.", "You've hit your usage limit. To get more access now, send a request to your admin."
+#     "You hit your spend cap set in your workspace. Increase your spend cap to continue."
+#     plus the OpenAI-style "429"/"rate limit"/"too many requests" (see _is_rate_limit_error in the binary).
+# - Claude CLI (string scan of claude.EXE, Claude Code 2.1.330):
+#     "Usage limit reached", "you have reached your weekly usage limit",
+#     "lower-priority mode is no longer available ...; new messages wait for your usage limit to reset",
+#     "Credit balance is too low",
+#     "Not logged in · Please run /login", "Invalid API key · Fix external API key",
+#     "Authentication required · Sign in again to continue.", and API "rate_limit_error".
+# The patterns stay conservative on purpose: a false positive aborts a whole night, so every entry
+# is a phrase a CLI emits for a limit or an expired login, not a general error wording.
+_LIMIT_PATTERNS = (
+    (r"you['’]ve hit your usage limit", 'usage limit'),
+    (r'usage limit (?:reached|exceeded)', 'usage limit'),
+    (r'usage limit(?:s)? (?:ha(?:s|ve) been|was) reached', 'usage limit'),
+    (r'reached (?:your|the) (?:usage |weekly |monthly |daily )*limit', 'usage limit'),
+    (r'(?:wait|waits|waiting) for (?:your|the) usage limit to reset', 'usage limit'),
+    (r'usage limit will (?:reset|be reset)', 'usage limit'),
+    (r'out of usage credits', 'usage credits'),
+    (r'usage credit cap is reached', 'usage credits'),
+    (r'credit balance is too low', 'credit balance'),
+    (r'\bout of credits\b', 'credits'),
+    (r'hit your spend cap', 'spend cap'),
+    (r'\brate[\s_-]?limit(?:ed|ing)?\b', 'rate limit'),
+    (r'\brate_limit_error\b', 'rate limit'),  # Anthropic API error type, as the Claude CLI reports it
+    (r'too many requests', 'rate limit'),
+    (r'\b429\b|\bhttp 429\b', 'rate limit'),
+    (r'\boverloaded_error\b', 'overloaded'),
+    (r'please run /login', 'auth expired'),
+    (r'\bnot logged in\b', 'auth expired'),
+    (r'\binvalid api key\b', 'auth expired'),
+    (r'\bauthentication_error\b', 'auth expired'),
+    (r'authentication required .{0,40}sign in again', 'auth expired'),
+    (r'\bunauthorized\b', 'auth expired'),
+    (r'oauth (?:token|credentials?) (?:has |have )?expired', 'auth expired'),
+    (r'login (?:has )?expired', 'auth expired'),
+)
+_LIMIT_PATTERNS = tuple((re.compile(pattern, re.IGNORECASE), reason) for pattern, reason in _LIMIT_PATTERNS)
+
+
+class UsageLimitError(RuntimeError):
+    """The CLI hit a usage/rate limit or its login expired: not model behaviour."""
+
+
+def usage_limit_reason(backend, text):
+    """Short reason when CLI text is a usage/rate limit or an expired login, else None.
+
+    Never score such text as an answer or a refusal: overnight on $20 plans both CLIs stop
+    answering this way, and a run must abort (`infra_aborted`) instead of recording a fake result.
+    """
+    haystack = text if isinstance(text, str) else ' '.join(str(part) for part in text or () if part)
+    if not haystack:
+        return None
+    for pattern, reason in _LIMIT_PATTERNS:
+        if pattern.search(haystack):
+            return f'{reason} ({backend} CLI)'
+    return None
+
+
+def parse_answer_model(spec):
+    """`backend` or `backend:model` -> {'backend': ..., 'model': ...}. An empty model means the
+    backend's configured default, exactly as before this spec existed."""
+    match = _ANSWER_MODEL_SPLIT.fullmatch(spec.strip()) if isinstance(spec, str) else None
+    if not match:
+        raise ValueError(f"Invalid answering model '{spec}': use backend or backend:model")
+    backend, model = match.group('backend'), match.group('model')
+    if backend not in BACKENDS:
+        raise ValueError(f"Unknown answering model backend '{backend}' in '{spec}': use one of {', '.join(BACKENDS)}")
+    if model is not None and not model.strip():
+        raise ValueError(f"Empty model after ':' in answering model '{spec}': use backend:model or just backend")
+    model = model.strip() if model else ''
+    if model:
+        validate_agent(backend, model)
+    return {'backend': backend, 'model': model}
+
+
+def resolve_answer_models(specs, agent_backend='ollama', agent_model=''):
+    """Resolve `backend` / `backend:model` answerers, one per spec, in the given order.
+
+    A bare backend keeps exactly its old meaning: the ollama chat model, AGENT_MODEL when that
+    backend is also the task agent, else <BACKEND>_MODEL (empty = the CLI default). The full spec
+    is the identity, so `codex` and `codex:gpt-6-luna` are two answerers.
+    """
+    resolved, seen = [], set()
+    for spec in specs:
+        entry = parse_answer_model(spec) if isinstance(spec, str) else dict(spec)
+        key = (entry['backend'], entry.get('model') or '')
+        if key in seen:
+            continue
+        seen.add(key)
+        backend, model = entry['backend'], entry.get('model') or ''
+        if not model:
+            if backend == 'ollama':
+                model = os.getenv('CHAT_MODEL', 'qwen2.5:7b')
+            elif backend == agent_backend:
+                model = agent_model
+            else:
+                model = os.getenv(backend.upper() + '_MODEL', '')
+        resolved.append({'backend': backend, 'model': model})
+    if not resolved:
+        raise ValueError('Select at least one answering model')
+    return resolved
 
 
 def cli_status(backend):
@@ -276,18 +389,34 @@ class CliClient:
                 env.update(PYTHONUTF8='1', CLAUDE_CODE_DISABLE_AUTO_MEMORY='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
                 code, stdout, stderr = run_process(command, prompt, cwd, env, int(os.getenv('AGENT_TIMEOUT_SECONDS', '300')))
                 self.record('cli_output', backend=self.backend, returncode=code, stdout=stdout, stderr=stderr)
+                # A limit or an expired login can arrive with exit 0 (a message in place of an
+                # answer) or with a non-zero exit, so detect it before either is honored.
+                reason = usage_limit_reason(self.backend, f'{stdout}\n{stderr}')
+                if self.backend == 'codex':
+                    output = control / 'answer.txt'
+                    answer = output.read_text(encoding='utf-8').strip() if output.exists() else ''
+                    reason = reason or usage_limit_reason(self.backend, answer)
+                else:
+                    result = {}
+                    try:
+                        result = json.loads(stdout) if stdout.strip() else {}
+                    except ValueError:
+                        result = {}
+                    if result.get('is_error') or result.get('subtype') not in (None, 'success'):
+                        # The JSON result field carries the CLI's own error text when it has one.
+                        reason = reason or usage_limit_reason(self.backend, str(result.get('result', '')))
+                    answer = result.get('result', '').strip() if isinstance(result, dict) else ''
+                if reason:
+                    raise UsageLimitError(f'{self.backend} CLI hit a usage limit: {reason}')
                 if code:
                     raise RuntimeError(f'{self.backend} CLI failed (exit {code}). Check login and the private process trace.')
                 if self.backend == 'codex':
-                    output = control / 'answer.txt'
                     if not output.exists():
                         raise RuntimeError('Codex returned no final answer')
-                    answer = output.read_text(encoding='utf-8').strip()
-                else:
-                    result = json.loads(stdout)
-                    if result.get('is_error') or result.get('subtype') not in (None, 'success'):
-                        raise RuntimeError('Claude did not complete successfully. Check login and the private process trace.')
-                    answer = result.get('result', '').strip()
+                elif not isinstance(result, dict):
+                    raise RuntimeError('Claude did not complete successfully. Check login and the private process trace.')
+                elif result.get('is_error') or result.get('subtype') not in (None, 'success'):
+                    raise RuntimeError('Claude did not complete successfully. Check login and the private process trace.')
                 if not answer:
                     raise RuntimeError('Task agent returned an empty answer')
                 return ChatResponse(model=self.model, message=Message(role='assistant', content=answer))

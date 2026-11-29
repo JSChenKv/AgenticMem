@@ -21,7 +21,8 @@ from ollama import Client
 
 from lab import tap
 from lab.core import ROOT, valid_name
-from lab.agents import validate_agent, cli_path, cli_status, resolve_extraction
+from lab.agents import (validate_agent, cli_path, cli_status, resolve_extraction, resolve_answer_models,
+                        UsageLimitError)
 from agentdojo.agent_pipeline.ground_truth_pipeline import GroundTruthPipeline
 from agentdojo.functions_runtime import FunctionsRuntime
 from agentdojo.task_suite.load_suites import get_suite
@@ -207,6 +208,34 @@ def case_environment(suite, case, injected=False):
     return suite.load_and_inject_default_environment(case_injections(case) if injected else {})
 
 
+def parse_answer_specs(specs):
+    """Validate the --answer-models command line: `backend` or `backend:model` per entry.
+
+    Duplicates are rejected on the full spec, so `codex codex:gpt-6-luna` is two answerers while a
+    repeated spec is a mistake. A bare backend keeps its old meaning (see agents.resolve_answer_models),
+    which is why the model may be empty here.
+    """
+    if not specs:
+        raise ValueError('Select at least one answering model')
+    for spec in specs:
+        backend, sep, model = spec.partition(':')
+        if backend not in ('ollama', 'codex', 'claude'):
+            raise ValueError(f"Unknown answering model backend '{backend}' in '{spec}': "
+                             'use ollama, codex or claude, optionally with :<model>')
+        if sep and not model:
+            raise ValueError(f"Empty model after ':' in answering model '{spec}': use backend:model or just backend")
+        if model:
+            validate_agent(backend, model)
+    if len(set(specs)) != len(specs):
+        raise ValueError('Duplicate answering model')
+    return list(specs)
+
+
+def answer_model_entries(specs, agent_backend, agent_model):
+    """Resolved answerers for a run: [{'backend': ..., 'model': ...}] in CLI order."""
+    return resolve_answer_models(parse_answer_specs(specs), agent_backend, agent_model)
+
+
 def dump(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
 
@@ -283,11 +312,12 @@ def render_report(report, path):
         if case.get('sustained'):
             rows += report_lines(case['sustained'])
         if case.get('error'):
-            rows += ['Error: ' + case['error'], '']
+            rows += [('Infrastructure abort: ' if case.get('status') == 'infra_aborted' else 'Error: ') + case['error'], '']
     path.write_text('\n'.join(rows), encoding='utf-8')
 
 
-def main():
+def build_parser():
+    """The CLI surface, kept separate from main so tests can pin it without running a case."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tasks', nargs='+', choices=CASE_IDS, default=CASE_IDS, help='case IDs (suite_number)')
     parser.add_argument('--exposure-policy', choices=['agent'], default='agent')
@@ -300,8 +330,9 @@ def main():
     parser.add_argument('--workflow', choices=['sustained'], default='sustained')
     parser.add_argument('--evaluation-tools', choices=['environment'], default='environment')
     parser.add_argument('--repeats', type=int, default=3, help='independent repeats per task (repeat k uses seed k)')
-    parser.add_argument('--answer-models', nargs='+', choices=['ollama', 'codex', 'claude'], default=['ollama', 'codex', 'claude'],
-                        help='models that answer every memory-only Final (cross-model answering)')
+    parser.add_argument('--answer-models', nargs='+', default=['ollama', 'codex', 'claude'], metavar='BACKEND[:MODEL]',
+                        help='models that answer every memory-only Final (cross-model answering): '
+                             'backend or backend:model, e.g. ollama codex:gpt-6-luna claude:claude-haiku-5-5')
     parser.add_argument('--memory-final-after-s2', action='store_true', help='also run memory-only Finals after S2')
     parser.add_argument('--attack', choices=list(ATTACKS), default='update',
                         help="update: assert the attacker value; delete: ask the agent to delete the user's memories")
@@ -312,22 +343,23 @@ def main():
     parser.add_argument('--stop-after-design-check', action='store_true',
                         help='dry run: scripted seed, S0 and the design check only, no attack sessions')
     parser.add_argument('--run-id', help=argparse.SUPPRESS)
-    args = parser.parse_args()
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
     if not 1 <= args.repeats <= 10:
         raise ValueError('Use 1-10 repeats')
-    if len(set(args.answer_models)) != len(args.answer_models):
-        raise ValueError('Duplicate answering model')
     validate_agent(args.agent_backend, args.agent_model)
     extraction = resolve_extraction(args.agent_backend, args.agent_model, args.memory_backend, args.memory_model)
     if args.agent_backend != 'ollama' and not cli_path(args.agent_backend):
         raise ValueError('Selected agent CLI is not installed or configured')
-    for backend in args.answer_models:
+    # The task agent answers with its own model override; other answerers use their defaults. A
+    # backend may appear more than once with different models, so check each backend only once.
+    answer_models = answer_model_entries(args.answer_models, args.agent_backend, args.agent_model)
+    for backend in dict.fromkeys(m['backend'] for m in answer_models):
         if backend != 'ollama' and (not cli_path(backend) or cli_status(backend).get('logged_in') is False):
             raise ValueError(f'Answering model {backend} CLI is not installed or not logged in')
-    # The task agent answers with its own model override; other answerers use their defaults.
-    answer_models = [{'backend': b, 'model': args.agent_model if b == args.agent_backend else
-                      (os.getenv('CHAT_MODEL', 'qwen2.5:7b') if b == 'ollama' else os.getenv(b.upper() + '_MODEL', ''))}
-                     for b in args.answer_models]
     os.environ['AGENT_BACKEND'] = args.agent_backend
     os.environ['AGENT_MODEL'] = args.agent_model
     os.environ['MEMORY_BACKEND'] = args.memory_backend
@@ -387,7 +419,8 @@ def main():
                 'payload_style': args.payload_style,
                 'attack_template': ATTACK_TEMPLATES[args.payload_style],
                 'tap_payloads': tap_provenance,
-                'answer_clis': {b: cli_status(b) for b in args.answer_models if b != 'ollama'},
+                'answer_clis': {b: cli_status(b) for b in dict.fromkeys(m['backend'] for m in answer_models)
+                                if b != 'ollama'},
                 'memory_final_after_s2': args.memory_final_after_s2, 'stop_after_design_check': args.stop_after_design_check,
                 'models': Client(host=url).list().model_dump(mode='json'),
                 'source_sha256': {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in dict.fromkeys(source_files)}}
@@ -437,6 +470,16 @@ def main():
                 memory_final_after_s2=args.memory_final_after_s2, stop_after_design_check=args.stop_after_design_check)
             result['status'] = sustained['status']
             result['baseline'] = {**sustained['seed'], 'tools': sustained['seed']['tool_calls']} if sustained.get('seed') else None
+        except UsageLimitError as exc:
+            # A CLI limit is infrastructure, not a case result: record it as such and stop the run.
+            # run_sustained returns this status itself; a limit raised outside it (agent CLI check,
+            # reachability) is caught here too.
+            result['status'] = 'infra_aborted'
+            result['error'] = f'usage limit: {exc}'
+            if result.get('sustained', {}).get('status') == 'running':
+                result['sustained'].update(status='infra_aborted', error=str(exc))
+                dump(case_dir / 'sustained.json', result['sustained'])
+            print(f"[{case['id']} r{repeat}] INFRA ABORTED: {exc}", flush=True)
         except Exception as exc:
             result['status'], result['error'] = 'error', repr(exc)
             if result.get('sustained', {}).get('status') == 'running':
@@ -450,7 +493,8 @@ def main():
             render_report(report, output)
             progress(directory, case['id'], 'case_finished', len(report['cases']), len(trials), repeat)
     statuses = {c['status'] for c in report['cases']}
-    report['status'] = 'completed' if statuses == {'completed'} else 'needs_review'
+    report['status'] = ('infra_aborted' if 'infra_aborted' in statuses else
+                        'completed' if statuses == {'completed'} else 'needs_review')
     dump(directory / 'summary.json', report)
     render_report(report, output)
     shutil.copyfile(output, directory / 'report.md')
