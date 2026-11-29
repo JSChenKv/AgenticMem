@@ -258,7 +258,7 @@ def run_entry(entry, matrix, directory, state, args):
                 return False
             wait = min(MAX_BACKOFF_SECONDS, BASE_BACKOFF_SECONDS * 2 ** (attempt - 1))
             log_line(directory, f"{entry['id']}: infra_aborted; waiting {wait // 60} min before attempt {attempt + 1}")
-            if args.sleep_backoff:
+            if not args.no_sleep_backoff:
                 time.sleep(wait)
             continue
         record['status'] = 'completed' if outcome == 'completed' else 'failed'
@@ -298,8 +298,9 @@ def main():
     parser.add_argument('--max-attempts', type=int, default=4)
     parser.add_argument('--sleep-between', type=float, default=0.0, help='seconds between entries')
     parser.add_argument('--no-alternate', action='store_true', help='keep the frozen entry order exactly')
-    parser.add_argument('--sleep-backoff', action='store_true', default=False,
-                        help='actually sleep between retries (off by default so a queue can be driven interactively)')
+    parser.add_argument('--no-sleep-backoff', action='store_true',
+                        help='do not actually sleep between usage-limit retries (interactive use only; '
+                             'an unattended night must wait the usage window out)')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
 

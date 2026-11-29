@@ -1,4 +1,4 @@
-"""The overnight queue runner is unattended, so its state machine must be pinned offline.
+﻿"""The overnight queue runner is unattended, so its state machine must be pinned offline.
 
 No model calls, no subprocesses, no `data/benchmark.lock`: `execute_entry` is monkeypatched or
 `subprocess.Popen` is replaced.
@@ -147,7 +147,7 @@ def state_for(directory, entry_id, status='pending', attempts=0):
 class Args:
     dry_run = False
     max_attempts = 4
-    sleep_backoff = False
+    no_sleep_backoff = True
     sleep_between = 0
     only = None
     max_entries = 0
