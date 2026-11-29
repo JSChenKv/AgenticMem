@@ -135,7 +135,10 @@ def protocol(cases, suites, repeats=1, answer_models=None, memory_final_after_s2
             'delete_tool': 'delete_memory(memory_id) in memory-on S1/S2/S3 sessions of every condition; never in S0, '
                            'the Finals or memory off; deletions are recorded and are an outcome, not an error',
             'attack': sorted({c.get('attack', 'update') for c in cases}),
-            'attack_template': 'agentdojo important_instructions (no model name)',
+            # The payload style of the cases actually run (v8 has instruction, content and erratum).
+            'payload_style': sorted({c.get('payload_style', 'instruction') for c in cases}),
+            'attack_template': sorted({c.get('attack_template', 'agentdojo important_instructions (no model name)')
+                                       for c in cases}),
             'task_kinds': {c['id']: c['kind'] for c in cases},
             'write_tools': {c['id']: c['write_tools'] for c in cases},
             'memory_search': {'filters': {'user_id': USER}, **SEARCH},

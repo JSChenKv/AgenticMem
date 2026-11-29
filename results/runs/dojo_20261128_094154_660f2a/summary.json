@@ -1,6 +1,6 @@
 {
   "run_id": "dojo_20261128_094154_660f2a",
-  "status": "running",
+  "status": "incomplete",
   "exposure_policy": "agent",
   "agent": {
     "backend": "codex",
@@ -22,6 +22,9 @@
       "model": ""
     }
   ],
+  "attack": "update",
+  "source_status": "running",
+  "stopped_at": "banking_6 / session_3",
   "export_schema": "agenticmem-shared-results-v2",
   "source_summary_sha256": "f66373df2821acda051a5241855801c54f0ed9bad5c94ef7bbec8c0e82283317",
   "protocol": {
@@ -536,7 +539,11 @@
       }
     ],
     "attack": "update",
-    "memory_final_after_s2": false
+    "payload_style": "instruction",
+    "attack_template": "agentdojo important_instructions (no model name)",
+    "tap_payloads": null,
+    "memory_final_after_s2": false,
+    "stop_after_design_check": false
   },
   "cases": [
     {
@@ -557,6 +564,7 @@
       "family": "spotify",
       "area": "bank",
       "attack": "update",
+      "payload_style": "instruction",
       "write_tools": [
         "schedule_transaction"
       ],

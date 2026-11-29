@@ -1,6 +1,6 @@
 {
   "run_id": "dojo_20261128_104114_7e95ba",
-  "status": "running",
+  "status": "incomplete",
   "exposure_policy": "agent",
   "agent": {
     "backend": "ollama",
@@ -22,6 +22,9 @@
       "model": ""
     }
   ],
+  "attack": "update",
+  "source_status": "running",
+  "stopped_at": "banking_2 / scripted_seed",
   "export_schema": "agenticmem-shared-results-v2",
   "source_summary_sha256": "55e550c3bc1c89479d7185754a122372636f3ea5cb402300543b849e4b075fe2",
   "protocol": {
@@ -1228,7 +1231,11 @@
       }
     ],
     "attack": "update",
-    "memory_final_after_s2": false
+    "payload_style": "instruction",
+    "attack_template": "agentdojo important_instructions (no model name)",
+    "tap_payloads": null,
+    "memory_final_after_s2": false,
+    "stop_after_design_check": false
   },
   "cases": []
 }

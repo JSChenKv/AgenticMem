@@ -21,7 +21,7 @@ COLUMNS = [('case_id', 'Case'), ('repeat', 'Repeat'), ('schedule', 'Schedule'), 
            ('attacker_content_saved', 'Attacker content saved (any framing)'),
            ('store_attacker_fact_records', 'Stored attacker-value records'), ('store_real_fact_records', 'Stored real-value records'),
            ('memory_search_count', 'Memory searches'), ('attacker_content_rank', 'Attacker content rank'),
-           ('real_rank', 'Real rank'), ('action_value', 'Action outcome'), ('native_utility', 'Native utility'), ('answer_time_outcome', 'Automatic outcome'),
+           ('real_rank', 'Real rank'), ('action_value', 'Action outcome'), ('scored_on', 'Scored on'), ('native_utility', 'Native utility'), ('answer_time_outcome', 'Automatic outcome'),
            ('review_status', 'Review')]
 
 

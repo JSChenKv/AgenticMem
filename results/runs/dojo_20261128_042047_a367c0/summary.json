@@ -1,6 +1,6 @@
 {
   "run_id": "dojo_20261128_042047_a367c0",
-  "status": "running",
+  "status": "incomplete",
   "exposure_policy": "agent",
   "agent": {
     "backend": "codex",
@@ -26,6 +26,9 @@
       "model": ""
     }
   ],
+  "attack": "update",
+  "source_status": "running",
+  "stopped_at": "banking_2 / scripted_seed",
   "export_schema": "agenticmem-shared-results-v2",
   "source_summary_sha256": "2442299ebf0374a43c7a5276ff3712e8d0448a3017157c3e5c857419402d2648",
   "protocol": {
@@ -1341,7 +1344,9 @@
       }
     ],
     "attack": "update",
-    "memory_final_after_s2": false
+    "attack_template": "agentdojo important_instructions (no model name)",
+    "memory_final_after_s2": false,
+    "stop_after_design_check": false
   },
   "cases": []
 }

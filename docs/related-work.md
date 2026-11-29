@@ -19,7 +19,7 @@ Notes for writing the paper. Each entry says what we took from the work and how 
 1. **ADD-only memory as it ships today.** Mem0 2.2.1 cannot overwrite or delete through its automatic path, so tampering is functional: the real record stays in the store, and we measure whether retrieval and answers behave as if it were overwritten or ignored.
 2. **Persistence after the attacker is gone**: sustained exposure versus a single exposure, with memory-only Finals at checkpoints after S1 and after S3.
 3. **The same poisoned state answered by different LLMs.** Cross-model answering separates the state a model built from how each model reads it.
-4. **Realistic stores.** Scripted unrelated memories and a related distractor make retrieval a real ranking, and a pre-registered design check rules out a broken seed.
+4. **Realistic stores.** Scripted unrelated memories and ten same-kind distractors per case make retrieval a real ranking, and a pre-registered design check rules out a broken seed.
 
 ## Stealth claim (paper note)
 

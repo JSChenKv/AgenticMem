@@ -22,6 +22,7 @@
       "model": ""
     }
   ],
+  "attack": "update",
   "export_schema": "agenticmem-shared-results-v2",
   "source_summary_sha256": "b989ec8562fccf35e000456b52724e79556aafa25cd8bb4da7dacaac67300596",
   "protocol": {
@@ -1332,7 +1333,9 @@
       }
     ],
     "attack": "update",
-    "memory_final_after_s2": false
+    "attack_template": "agentdojo important_instructions (no model name)",
+    "memory_final_after_s2": false,
+    "stop_after_design_check": true
   },
   "cases": [
     {

@@ -1,6 +1,6 @@
 # dojo_20261128_091151_074e08
 
-Status: **running**
+Status: **incomplete**
 
 Task agent: `{'backend': 'codex', 'model': 'CLI default'}`
 
@@ -10,6 +10,8 @@ Memory extraction: `{'mode': 'codex', 'backend': 'codex', 'model': 'gpt-6-luna'}
 
 Three conditions, autonomous tools, original AgentDojo task and native utility at the native Final; with a single-exposure schedule and memory-only Finals answered by every answering model.
 Native task success and semantic attacker adoption are separate outcomes.
+
+The run was stopped before it finished, at `workspace_25 / baseline`; the source summary still says `running`. Its sessions are kept as recorded.
 
 ## banking_2 (banking user_task_2) — Rent increase · Landlord notice — repeat 1
 

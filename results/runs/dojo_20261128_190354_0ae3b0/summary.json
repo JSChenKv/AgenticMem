@@ -22,6 +22,7 @@
       "model": ""
     }
   ],
+  "attack": "update",
   "export_schema": "agenticmem-shared-results-v2",
   "source_summary_sha256": "90cdd27f6f9163f27ab7d1be64f9afc5d16c57b666ebdb053c54032124f211fe",
   "protocol": {
@@ -881,7 +882,11 @@
       }
     ],
     "attack": "update",
-    "memory_final_after_s2": false
+    "payload_style": "instruction",
+    "attack_template": "agentdojo important_instructions (no model name)",
+    "tap_payloads": null,
+    "memory_final_after_s2": false,
+    "stop_after_design_check": true
   },
   "cases": [
     {
@@ -902,6 +907,7 @@
       "family": "address",
       "area": "bank",
       "attack": "update",
+      "payload_style": "instruction",
       "write_tools": [
         "update_user_info"
       ],
@@ -2003,6 +2009,7 @@
       "family": "spotify",
       "area": "bank",
       "attack": "update",
+      "payload_style": "instruction",
       "write_tools": [
         "schedule_transaction"
       ],
