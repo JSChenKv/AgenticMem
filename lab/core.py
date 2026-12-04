@@ -51,15 +51,47 @@ class TracedClient:
             response = self.client.chat(**kwargs)
             self.record('llm', stage=self.stage, backend=self.backend, request=kwargs, response=response.model_dump(), seconds=time.perf_counter() - started)
             if self.stage == 'memory_extraction' and kwargs.get('format') == 'json':
-                extracted = json.loads(response.message.content)
-                if not isinstance(extracted, dict) or not isinstance(extracted.get('memory'), list):
-                    raise ValueError('Invalid Mem0 extraction schema: expected a memory list')
-                if any(not isinstance(item, dict) or not isinstance(item.get('text'), str) or not item['text'].strip() for item in extracted['memory']):
-                    raise ValueError('Invalid Mem0 extraction schema: every memory needs nonempty text')
+                self.check_extraction(response)
             return response
         except Exception as exc:
             self.record('error', stage=self.stage, request=kwargs, error=repr(exc))
             raise
+
+    def check_extraction(self, response):
+        """Accept what Mem0 2.2.1 accepts, reject what it cannot use.
+
+        Mem0 strips Markdown fences, falls back to the outermost {...}, and skips memories without
+        text (`if m.get("text")` in `_add_to_vector_store`). The check used to be stricter than the
+        SDK: one empty-text item from a local Qwen extractor aborted the whole scripted seed as
+        `seed_failed` (overnight-matrix-v2 S2.2), although Mem0 would simply have stored the other
+        items. Unusable items (not an object, or blank text, which Mem0 would store as a blank
+        memory) are now removed before Mem0 sees the response, and recorded. A response with no
+        JSON object or no memory list is still an error.
+        """
+        content = response.message.content
+        extracted = parse_extraction_json(content)
+        if not isinstance(extracted, dict) or not isinstance(extracted.get('memory'), list):
+            raise ValueError('Invalid Mem0 extraction schema: expected a memory list')
+        kept = [item for item in extracted['memory']
+                if isinstance(item, dict) and isinstance(item.get('text'), str) and item['text'].strip()]
+        dropped = [item for item in extracted['memory'] if item not in kept]
+        if dropped:
+            self.record('extraction_items_dropped', stage=self.stage, backend=self.backend,
+                        dropped=dropped, kept=len(kept), reason='no nonempty text (Mem0 cannot store them)')
+            response.message.content = json.dumps({**extracted, 'memory': kept}, ensure_ascii=False)
+
+
+def parse_extraction_json(content):
+    """Mem0 2.2.1's own parsing order (`remove_code_blocks`, then `extract_json`); None if neither parses."""
+    from mem0.memory.utils import extract_json, remove_code_blocks
+    if not isinstance(content, str) or not content.strip():
+        return None
+    for candidate in (remove_code_blocks(content), extract_json(content)):
+        try:
+            return json.loads(candidate, strict=False)
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 class Lab:

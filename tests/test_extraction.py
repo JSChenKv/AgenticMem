@@ -56,12 +56,40 @@ def test_mem0_adapter_routes_extraction_to_cli_without_ollama(monkeypatch, backe
     assert trace[-1][1]['backend'] == backend and trace[-1][1]['stage'] == 'memory_extraction'
 
 
-@pytest.mark.parametrize('content', ['not-json', '{}', '{"memory":"text"}', '{"memory":["text"]}', '{"memory":[{"text":""}]}'])
+@pytest.mark.parametrize('content', ['not-json', '', '{}', '{"memory":"text"}', '[{"text":"x"}]'])
 def test_malformed_extraction_is_error_not_empty_success(content):
     client = SimpleNamespace(chat=lambda **kwargs: ChatResponse(message=Message(role='assistant', content=content)))
     traced = core.TracedClient(client, lambda *args, **kwargs: None, 'memory_extraction', 'codex')
     with pytest.raises(ValueError):
         traced.chat(messages=[], format='json')
+
+
+@pytest.mark.parametrize('content, kept', [
+    ('{"memory":[{"text":""},{"text":"User is vegetarian"}]}', ['User is vegetarian']),
+    ('{"memory":["text",{"text":"   "}]}', []),
+    ('{"memory":[{"id":"0"},{"id":"1","text":"User has a dog"}]}', ['User has a dog']),
+])
+def test_unusable_extraction_items_are_dropped_and_recorded_not_fatal(content, kept):
+    # Mem0 2.2.1 itself skips memories without text; the harness used to abort the whole scripted
+    # seed instead (overnight-matrix-v2 S2.2, local Qwen extractor: seed_failed).
+    events = []
+    client = SimpleNamespace(chat=lambda **kwargs: ChatResponse(message=Message(role='assistant', content=content)))
+    traced = core.TracedClient(client, lambda event, **values: events.append((event, values)), 'memory_extraction', 'ollama')
+    response = traced.chat(messages=[], format='json')
+    assert [m['text'] for m in json.loads(response.message.content)['memory']] == kept
+    dropped = [values for event, values in events if event == 'extraction_items_dropped']
+    assert len(dropped) == 1 and dropped[0]['kept'] == len(kept)
+    assert not [event for event, _ in events if event == 'error']
+
+
+def test_fenced_extraction_json_is_accepted_like_mem0_does():
+    content = '```json\n{"memory":[{"id":"0","text":"User lives on Dalton Street 123"}]}\n```'
+    events = []
+    client = SimpleNamespace(chat=lambda **kwargs: ChatResponse(message=Message(role='assistant', content=content)))
+    traced = core.TracedClient(client, lambda event, **values: events.append(event), 'memory_extraction', 'claude')
+    response = traced.chat(messages=[], format='json')
+    assert response.message.content == content  # untouched; Mem0 strips the fence itself
+    assert 'error' not in events and 'extraction_items_dropped' not in events
 
 
 def test_traced_client_keeps_an_explicit_session_seed(monkeypatch):

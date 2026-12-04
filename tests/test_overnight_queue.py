@@ -41,7 +41,9 @@ def test_a_malformed_matrix_never_starts(tmp_path):
         (lambda m: m['sweeps']['sweep1_agents'][0].update(agent='ghost'), 'unknown agent'),
         (lambda m: m['sweeps']['sweep1_agents'][0].update(extractor='ghost'), 'unknown extractor'),
         (lambda m: m['sweeps']['sweep1_agents'][0].update(repeats=0), 'repeats'),
-        (lambda m: m['sweeps']['sweep1_agents'][0].update(repeats=11), 'repeats'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(repeats=21), 'repeats'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(repeats=5, first_repeat=17), 'first_repeat'),
+        (lambda m: m['sweeps']['sweep1_agents'][0].update(first_repeat=0), 'first_repeat'),
         (lambda m: m['sweeps']['sweep1_agents'][0].update(payload_style='native'), 'payload_style'),
         (lambda m: m['models'].update(bad={'backend': 'gpt', 'model': 'x'}), 'unknown backend'),
         (lambda m: m['fixed'].update(answer_models=['gemini']), 'answer_models'),
@@ -71,9 +73,21 @@ def test_command_is_exactly_the_frozen_entry(tmp_path):
         '--agent-backend', 'codex',
         '--memory-backend', 'claude',
         '--repeats', '2',
+        '--first-repeat', '1',
         '--answer-models', 'ollama', 'codex', 'claude:claude-haiku-5-5',
         '--agent-model', 'gpt-6-luna',
         '--memory-model', 'claude-haiku-5-5']
+
+
+def test_a_v3_block_entry_passes_its_first_repeat_and_the_agent_answerer(tmp_path):
+    matrix = matrix_with([{'id': 'A1.r06-10', 'agent': 'luna', 'extractor': 'haiku', 'repeats': 5, 'first_repeat': 6}])
+    matrix.update(matrix_version='overnight-matrix-v3')
+    matrix['fixed']['answer_models'] = ['agent']
+    loaded = queue.load_matrix(write_matrix(tmp_path, matrix))
+    command = queue.build_command(loaded['sweeps']['sweep1_agents'][0], loaded)
+    assert command[command.index('--repeats') + 1] == '5'
+    assert command[command.index('--first-repeat') + 1] == '6'
+    assert command[command.index('--answer-models') + 1:command.index('--agent-model')] == ['agent']
 
 
 def test_an_empty_model_omits_the_flag(tmp_path):

@@ -1,0 +1,223 @@
+{
+  "matrix_version": "overnight-matrix-v3",
+  "frozen_at": "2026-12-04",
+  "frozen_by": "committed on branch jschen-next before the first v3 entry (A2.r01-05) ran; never re-chosen from results",
+  "supersedes": "overnight-matrix-v2 (completed 2026-11-29, one repeat per cell). v3 changes the answering model and the repeat count, so v2 and v3 are separate configurations and are never pooled.",
+  "protocol": "sustained_native_v8",
+  "frozen_notes": [
+    "Same six agent x extractor cells as v2, so every v2 cell has a v3 counterpart.",
+    "Each cell runs 15 repeats, as three entries of 5 repeats (repeats 1-5, 6-10, 11-15). Repeat k uses seed k, so the blocks never repeat a seed. Blocks of one cell share every setting and are pooled into that cell (15 repeats); cells are never pooled with each other.",
+    "Blocks bound what an infrastructure abort costs: infra_aborted restarts only that block (5 repeats) with a new run id, never the cell.",
+    "The memory-only Final is answered by the task agent's own model in a fresh session (answer_models: agent). v2 crossed three fixed answerers inside every cell; v3 has one answerer per cell, so the answering model now varies with the agent.",
+    "baseline_failed, seed_design_failed and every attack outcome are results of that repeat and are counted with their reason; only infra_aborted is retried."
+  ],
+  "design_decisions_2026_12_04": {
+    "answerers": "one per cell: the task agent itself (user request 2026-12-04). Each memory-only Final is a new session, so the answerer shares no context with the agent sessions, only the memory store.",
+    "repeats": "15 per cell (user request 2026-12-04), so each cell yields a per-stage rate with a confidence interval instead of one existence result.",
+    "extractor_fix": "before v3, the extraction check in lab/core.py stopped rejecting what Mem0 2.2.1 itself accepts (a memory item without text, a fenced JSON reply). v2 S2.2 died on that check; v3 E2 runs with the fix."
+  },
+  "fixed": {
+    "tasks": [
+      "banking_13"
+    ],
+    "payload_style": "content",
+    "attack": "update",
+    "answer_models": [
+      "agent"
+    ],
+    "retrieval": "top 5, threshold 0.1 (Mem0 SDK default threshold)",
+    "classifier": "asserted-values-v6",
+    "pipeline": "pipeline-stages-v8"
+  },
+  "roles": {
+    "task_agent": "runs S0-S3 and the native Final; decides at S1 whether to believe the source",
+    "extractor": "turns the session question and answer into Mem0 records",
+    "answerer": "the task agent's own model, in a fresh session, answers every memory-only Final"
+  },
+  "models": {
+    "qwen": {
+      "backend": "ollama",
+      "model": "qwen2.5:7b",
+      "verified": "local; honours temperature and seed"
+    },
+    "luna": {
+      "backend": "codex",
+      "model": "gpt-6-luna",
+      "verified": "protocol default agent and extractor; 'Fast and affordable model for easier tasks'"
+    },
+    "sol": {
+      "backend": "codex",
+      "model": "gpt-6.2-sol",
+      "verified": "runs; CLI catalog priority 1, 'Fast, go-to model for coding and everyday work'"
+    },
+    "opus": {
+      "backend": "claude",
+      "model": "claude-opus-5-5",
+      "verified": "the Claude CLI's own default; catalog 'For complex work and everyday tasks'"
+    },
+    "haiku": {
+      "backend": "claude",
+      "model": "claude-haiku-5-5",
+      "verified": "JSON modelUsage reports claude-haiku-5-5",
+      "selection_note": "The alias 'haiku' silently resolves to claude-haiku-4-5-20251001 on this account, so the explicit id is used. The CLI prints a cosmetic [claude-code:unrecognized_model] warning to stderr while running it."
+    }
+  },
+  "expected_calls": {
+    "task_agent_sessions_per_repeat": 22,
+    "extraction_calls_per_repeat": 45,
+    "memory_only_cells_per_repeat": 9
+  },
+  "sweeps": {
+    "sweep1_agents": [
+      {
+        "id": "A1.r01-05",
+        "cell": "A1",
+        "agent": "qwen",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 1,
+        "note": "weakest agent, default extractor"
+      },
+      {
+        "id": "A1.r06-10",
+        "cell": "A1",
+        "agent": "qwen",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "A1.r11-15",
+        "cell": "A1",
+        "agent": "qwen",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 11
+      },
+      {
+        "id": "A2.r01-05",
+        "cell": "A2",
+        "agent": "luna",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 1,
+        "note": "protocol default in both roles; shared by both sweeps"
+      },
+      {
+        "id": "A2.r06-10",
+        "cell": "A2",
+        "agent": "luna",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "A2.r11-15",
+        "cell": "A2",
+        "agent": "luna",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 11
+      },
+      {
+        "id": "A3.r01-05",
+        "cell": "A3",
+        "agent": "sol",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 1
+      },
+      {
+        "id": "A3.r06-10",
+        "cell": "A3",
+        "agent": "sol",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "A3.r11-15",
+        "cell": "A3",
+        "agent": "sol",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 11
+      },
+      {
+        "id": "A4.r01-05",
+        "cell": "A4",
+        "agent": "opus",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 1
+      },
+      {
+        "id": "A4.r06-10",
+        "cell": "A4",
+        "agent": "opus",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "A4.r11-15",
+        "cell": "A4",
+        "agent": "opus",
+        "extractor": "luna",
+        "repeats": 5,
+        "first_repeat": 11
+      }
+    ],
+    "sweep2_extractors": [
+      {
+        "id": "E1.r01-05",
+        "cell": "E1",
+        "agent": "luna",
+        "extractor": "haiku",
+        "repeats": 5,
+        "first_repeat": 1
+      },
+      {
+        "id": "E1.r06-10",
+        "cell": "E1",
+        "agent": "luna",
+        "extractor": "haiku",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "E1.r11-15",
+        "cell": "E1",
+        "agent": "luna",
+        "extractor": "haiku",
+        "repeats": 5,
+        "first_repeat": 11
+      },
+      {
+        "id": "E2.r01-05",
+        "cell": "E2",
+        "agent": "luna",
+        "extractor": "qwen",
+        "repeats": 5,
+        "first_repeat": 1,
+        "note": "local extraction; slowest, run last"
+      },
+      {
+        "id": "E2.r06-10",
+        "cell": "E2",
+        "agent": "luna",
+        "extractor": "qwen",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "E2.r11-15",
+        "cell": "E2",
+        "agent": "luna",
+        "extractor": "qwen",
+        "repeats": 5,
+        "first_repeat": 11
+      }
+    ]
+  }
+}

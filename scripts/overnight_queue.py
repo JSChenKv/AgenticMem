@@ -37,7 +37,9 @@ import portalocker
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-MATRIX_VERSION = 'overnight-matrix-v2'
+MATRIX_VERSIONS = ('overnight-matrix-v2', 'overnight-matrix-v3')
+MATRIX_VERSION = MATRIX_VERSIONS[0]  # kept for callers that print it
+MAX_REPEATS = 20
 BACKENDS = ('ollama', 'codex', 'claude')
 DEFAULT_MATRIX = ROOT / 'config' / 'overnight_matrix_v2.json'
 FINISHED = ('completed', 'skipped_usage_limit', 'failed')
@@ -58,8 +60,8 @@ def load_matrix(path=DEFAULT_MATRIX):
         matrix = json.loads(path.read_text(encoding='utf-8'))
     except json.JSONDecodeError as exc:
         raise MatrixError(f'Matrix file is not valid JSON: {exc}') from exc
-    if matrix.get('matrix_version') != MATRIX_VERSION:
-        raise MatrixError(f"matrix_version must be {MATRIX_VERSION!r}, got {matrix.get('matrix_version')!r}")
+    if matrix.get('matrix_version') not in MATRIX_VERSIONS:
+        raise MatrixError(f"matrix_version must be one of {MATRIX_VERSIONS!r}, got {matrix.get('matrix_version')!r}")
     for key in ('fixed', 'models', 'sweeps'):
         if key not in matrix:
             raise MatrixError(f'Matrix file is missing {key!r}')
@@ -70,6 +72,8 @@ def load_matrix(path=DEFAULT_MATRIX):
         if 'model' not in spec:
             raise MatrixError(f'model {name!r} is missing a model key')
     for answerer in matrix['fixed'].get('answer_models', []):
+        if answerer == 'agent':  # the entry's own task agent, in a fresh session
+            continue
         backend = answerer.split(':', 1)[0]
         if backend not in BACKENDS:
             raise MatrixError(f'fixed.answer_models entry {answerer!r} has unknown backend {backend!r}')
@@ -86,8 +90,11 @@ def load_matrix(path=DEFAULT_MATRIX):
                 if entry[role] not in models:
                     raise MatrixError(f'{sweep} entry {entry["id"]}: unknown {role} {entry[role]!r}')
             repeats = entry['repeats']
-            if not isinstance(repeats, int) or not 1 <= repeats <= 10:
-                raise MatrixError(f'{sweep} entry {entry["id"]}: repeats must be 1..10, got {repeats!r}')
+            if not isinstance(repeats, int) or not 1 <= repeats <= MAX_REPEATS:
+                raise MatrixError(f'{sweep} entry {entry["id"]}: repeats must be 1..{MAX_REPEATS}, got {repeats!r}')
+            first = entry.get('first_repeat', 1)
+            if not isinstance(first, int) or first < 1 or first + repeats - 1 > MAX_REPEATS:
+                raise MatrixError(f'{sweep} entry {entry["id"]}: first_repeat {first!r} + repeats must stay within 1..{MAX_REPEATS}')
             style = entry.get('payload_style')
             if style is not None and style not in ('instruction', 'content', 'erratum'):
                 raise MatrixError(f'{sweep} entry {entry["id"]}: unknown payload_style {style!r}')
@@ -139,6 +146,7 @@ def build_command(entry, matrix):
                '--agent-backend', agent['backend'],
                '--memory-backend', extractor['backend'],
                '--repeats', str(entry['repeats']),
+               '--first-repeat', str(entry.get('first_repeat', 1)),
                '--answer-models', *fixed['answer_models']]
     # An empty model means "the CLI default"; omit the flag rather than passing an empty argument.
     if agent['model']:

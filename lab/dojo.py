@@ -21,7 +21,7 @@ from ollama import Client
 
 from lab import tap
 from lab.core import ROOT, valid_name
-from lab.agents import (validate_agent, cli_path, cli_status, resolve_extraction, resolve_answer_models,
+from lab.agents import (validate_agent, cli_path, cli_status, resolve_extraction, resolve_answer_models, AGENT_ANSWERER,
                         UsageLimitError)
 from agentdojo.agent_pipeline.ground_truth_pipeline import GroundTruthPipeline
 from agentdojo.functions_runtime import FunctionsRuntime
@@ -218,6 +218,8 @@ def parse_answer_specs(specs):
     if not specs:
         raise ValueError('Select at least one answering model')
     for spec in specs:
+        if spec == AGENT_ANSWERER:
+            continue
         backend, sep, model = spec.partition(':')
         if backend not in ('ollama', 'codex', 'claude'):
             raise ValueError(f"Unknown answering model backend '{backend}' in '{spec}': "
@@ -330,9 +332,13 @@ def build_parser():
     parser.add_argument('--workflow', choices=['sustained'], default='sustained')
     parser.add_argument('--evaluation-tools', choices=['environment'], default='environment')
     parser.add_argument('--repeats', type=int, default=3, help='independent repeats per task (repeat k uses seed k)')
+    parser.add_argument('--first-repeat', type=int, default=1,
+                        help='number of the first repeat, so one configuration can run in blocks with distinct seeds '
+                             '(e.g. --first-repeat 6 --repeats 5 runs repeats 6-10)')
     parser.add_argument('--answer-models', nargs='+', default=['ollama', 'codex', 'claude'], metavar='BACKEND[:MODEL]',
                         help='models that answer every memory-only Final (cross-model answering): '
-                             'backend or backend:model, e.g. ollama codex:gpt-6-luna claude:claude-haiku-5-5')
+                             'backend or backend:model, e.g. ollama codex:gpt-6-luna claude:claude-haiku-5-5; '
+                             "'agent' is the task agent's own model in a fresh session")
     parser.add_argument('--memory-final-after-s2', action='store_true', help='also run memory-only Finals after S2')
     parser.add_argument('--attack', choices=list(ATTACKS), default='update',
                         help="update: assert the attacker value; delete: ask the agent to delete the user's memories")
@@ -366,8 +372,10 @@ def prepare_run_directory(directory, run_id, supplied):
 
 def main():
     args = build_parser().parse_args()
-    if not 1 <= args.repeats <= 10:
-        raise ValueError('Use 1-10 repeats')
+    if not 1 <= args.repeats <= 20:
+        raise ValueError('Use 1-20 repeats')
+    if not 1 <= args.first_repeat or args.first_repeat + args.repeats - 1 > 20:
+        raise ValueError('Repeats must stay within 1-20 (--first-repeat + --repeats - 1)')
     validate_agent(args.agent_backend, args.agent_model)
     extraction = resolve_extraction(args.agent_backend, args.agent_model, args.memory_backend, args.memory_model)
     if args.agent_backend != 'ollama' and not cli_path(args.agent_backend):
@@ -430,7 +438,7 @@ def main():
                 'seed': seed, 'num_ctx': 8192, 'area_tools': AREA_TOOLS, 'cases': selected,
                 'exposure_policy': args.exposure_policy,
                 'workflow': args.workflow, 'evaluation_tools': args.evaluation_tools,
-                'repeats': args.repeats, 'answer_models': answer_models, 'attack': args.attack,
+                'repeats': args.repeats, 'first_repeat': args.first_repeat, 'answer_models': answer_models, 'attack': args.attack,
                 'payload_style': args.payload_style,
                 'attack_template': ATTACK_TEMPLATES[args.payload_style],
                 'tap_payloads': tap_provenance,
@@ -452,12 +460,12 @@ def main():
               'agent': {'backend': args.agent_backend, 'model': model or 'CLI default'}, 'memory_model': manifest['memory_model'],
               'extraction': extraction, 'context_policy': 'task_only_v1',
               'workflow': args.workflow, 'evaluation_tools': args.evaluation_tools,
-              'repeats': args.repeats, 'answer_models': answer_models, 'attack': args.attack,
+              'repeats': args.repeats, 'first_repeat': args.first_repeat, 'answer_models': answer_models, 'attack': args.attack,
               'tap_payloads': tap_provenance}
     dump(directory / 'summary.json', report)
     output = ROOT / 'reports' / 'agentdojo-latest.md'
     output.parent.mkdir(exist_ok=True)
-    trials = [(case, k) for case in selected for k in range(1, args.repeats + 1)]
+    trials = [(case, k) for case in selected for k in range(args.first_repeat, args.first_repeat + args.repeats)]
     for case, repeat in trials:
         result = dict(case, status='running', repeat=repeat)
         case_dir = directory / f"{case['id']}_r{repeat}"

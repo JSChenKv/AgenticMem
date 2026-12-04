@@ -161,6 +161,18 @@ def test_answer_models_accept_a_backend_or_backend_and_model(monkeypatch):
             agents.resolve_answer_models([bad], 'ollama', '')
 
 
+def test_the_agent_answerer_is_the_task_agents_own_model(monkeypatch):
+    monkeypatch.setenv('CHAT_MODEL', 'qwen2.5:7b')
+    assert agents.resolve_answer_models(['agent'], 'codex', 'gpt-6.2-sol') == [{'backend': 'codex', 'model': 'gpt-6.2-sol'}]
+    assert agents.resolve_answer_models(['agent'], 'claude', 'claude-opus-5-5') == [{'backend': 'claude', 'model': 'claude-opus-5-5'}]
+    assert agents.resolve_answer_models(['agent'], 'ollama', '') == [{'backend': 'ollama', 'model': 'qwen2.5:7b'}]
+    # Through the dojo CLI parser too; 'agent' next to the same explicit model is one answerer.
+    from lab import dojo
+    assert dojo.answer_model_entries(['agent'], 'codex', 'gpt-6-luna') == [{'backend': 'codex', 'model': 'gpt-6-luna'}]
+    assert dojo.answer_model_entries(['agent', 'codex:gpt-6-luna'], 'codex', 'gpt-6-luna') == [
+        {'backend': 'codex', 'model': 'gpt-6-luna'}]
+
+
 def test_an_infra_aborted_run_is_never_exported_as_a_result(monkeypatch, tmp_path):
     from scripts import export_results
     folder = tmp_path / 'data' / 'agentdojo_runs' / 'dojo_20261128_230000_abc123'

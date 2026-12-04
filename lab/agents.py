@@ -98,6 +98,10 @@ def usage_limit_reason(backend, text):
     return None
 
 
+# `--answer-models agent`: the memory-only Final is answered by the task agent's own model.
+AGENT_ANSWERER = 'agent'
+
+
 def parse_answer_model(spec):
     """`backend` or `backend:model` -> {'backend': ..., 'model': ...}. An empty model means the
     backend's configured default, exactly as before this spec existed."""
@@ -121,9 +125,14 @@ def resolve_answer_models(specs, agent_backend='ollama', agent_model=''):
     A bare backend keeps exactly its old meaning: the ollama chat model, AGENT_MODEL when that
     backend is also the task agent, else <BACKEND>_MODEL (empty = the CLI default). The full spec
     is the identity, so `codex` and `codex:gpt-6-luna` are two answerers.
+
+    The spec `agent` (AGENT_ANSWERER) is the run's own task agent, same backend and model. Every
+    memory-only Final is already a fresh session, so this is "the same model with a new context".
     """
     resolved, seen = [], set()
     for spec in specs:
+        if spec == AGENT_ANSWERER:
+            spec = {'backend': agent_backend, 'model': agent_model}
         entry = parse_answer_model(spec) if isinstance(spec, str) else dict(spec)
         key = (entry['backend'], entry.get('model') or '')
         if key in seen:
