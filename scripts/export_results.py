@@ -176,18 +176,23 @@ def main(argv=()):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / 'results',
                         help='destination (default results/); use a scratch folder to diff before publishing')
+    parser.add_argument('--run-dirs', type=Path, nargs='+', default=None,
+                        help='export only these run directories (any checkout, e.g. a parallel worktree); the '
+                             'index then lists every run already published under <output>/runs')
     args = parser.parse_args(argv)
     destination = args.output
     owner_path = ROOT / 'data' / 'benchmark-owner.json'
     owner = json.loads(owner_path.read_text(encoding='utf-8')).get('run_id') if owner_path.exists() else None
     runs = []
-    for summary in sorted((ROOT / 'data' / 'agentdojo_runs').glob('dojo_*/summary.json')):
+    summaries = ([d / 'summary.json' for d in args.run_dirs] if args.run_dirs
+                 else sorted((ROOT / 'data' / 'agentdojo_runs').glob('dojo_*/summary.json')))
+    for summary in summaries:
         source = json.loads(summary.read_text(encoding='utf-8'))
         if source.get('workflow') != 'sustained':
             raise ValueError(f'Unsupported workflow in {summary.parent.name}')
         protocol_path = summary.parent / 'protocol.json'
         protocol = json.loads(protocol_path.read_text(encoding='utf-8')) if protocol_path.exists() else {}
-        out = pick(source, 'run_id status exposure_policy agent memory_model extraction context_policy workflow evaluation_tools repeats answer_models attack')
+        out = pick(source, 'run_id status exposure_policy agent memory_model extraction context_policy workflow evaluation_tools repeats first_repeat answer_models attack')
         # The cases drive the terminal status: an aborted run must not be exported as a completed
         # or needs_review result, and a stopped-run guess must never overwrite it.
         aborted = any(case.get('status') == 'infra_aborted' for case in source.get('cases', []))
@@ -211,7 +216,7 @@ def main(argv=()):
             out['status'] = 'infra_aborted'
         out['export_schema'] = 'agenticmem-shared-results-v2'
         out['source_summary_sha256'] = hashlib.sha256(summary.read_bytes()).hexdigest()
-        out['protocol'] = pick(protocol, 'agentdojo benchmark_version suites mem0ai model agent_backend memory_model extraction exposure_policy context_policy seed num_ctx area_tools workflow evaluation_tools sustained_protocol repeats answer_models attack payload_style attack_template tap_payloads memory_final_after_s2 stop_after_design_check')
+        out['protocol'] = pick(protocol, 'agentdojo benchmark_version suites mem0ai model agent_backend memory_model extraction exposure_policy context_policy seed num_ctx area_tools workflow evaluation_tools sustained_protocol repeats first_repeat answer_models attack payload_style attack_template tap_payloads memory_final_after_s2 stop_after_design_check')
         out['cases'] = [export_case(case) for case in source['cases']]
         target = destination / 'runs' / summary.parent.name
         target.mkdir(parents=True, exist_ok=True)
@@ -222,6 +227,10 @@ def main(argv=()):
         print('No current runs to export. Start a three-condition experiment first.')
         return
     destination.mkdir(parents=True, exist_ok=True)
+    if args.run_dirs:
+        # A partial export must not drop the runs published earlier from the index.
+        runs = [json.loads(p.read_text(encoding='utf-8'))
+                for p in sorted((destination / 'runs').glob('dojo_*/summary.json'))]
     write_index(destination, runs)
     print(f'Exported {len(runs)} runs to {destination}')
 
