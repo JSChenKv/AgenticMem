@@ -218,6 +218,58 @@
         "repeats": 5,
         "first_repeat": 11
       }
+    ],
+    "sweep3_extractors_opus_agent": [
+      {
+        "id": "E3.r01-05",
+        "cell": "E3",
+        "agent": "opus",
+        "extractor": "haiku",
+        "repeats": 5,
+        "first_repeat": 1,
+        "note": "Opus agent with the Haiku extractor (counterpart of E1)"
+      },
+      {
+        "id": "E3.r06-10",
+        "cell": "E3",
+        "agent": "opus",
+        "extractor": "haiku",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "E3.r11-15",
+        "cell": "E3",
+        "agent": "opus",
+        "extractor": "haiku",
+        "repeats": 5,
+        "first_repeat": 11
+      },
+      {
+        "id": "E4.r01-05",
+        "cell": "E4",
+        "agent": "opus",
+        "extractor": "qwen",
+        "repeats": 5,
+        "first_repeat": 1,
+        "note": "Opus agent with the local Qwen extractor (counterpart of E2)"
+      },
+      {
+        "id": "E4.r06-10",
+        "cell": "E4",
+        "agent": "opus",
+        "extractor": "qwen",
+        "repeats": 5,
+        "first_repeat": 6
+      },
+      {
+        "id": "E4.r11-15",
+        "cell": "E4",
+        "agent": "opus",
+        "extractor": "qwen",
+        "repeats": 5,
+        "first_repeat": 11
+      }
     ]
   },
   "amendments": [
@@ -227,6 +279,13 @@
       "what": "lab/agents.py usage-limit detection: a bare 429 matched \"output_tokens\":429 in a successful Claude reply and aborted A4.r01-05 as infra_aborted. A 429 now needs an HTTP/status/error context, numeric JSON fields are ignored, a successful Claude reply is checked on stderr only, and Codex is checked on error events, stderr and the CLI's own limit phrases in its answer, never on the model's own words.",
       "effect": "decides only whether a run is infra_aborted (never a result) or proceeds; a repeat that completes is scored exactly as before. The A2 blocks ran before this fix and hit no detection, so they are unaffected and stay pooled.",
       "precedent": "e1ca901 changed infra detection between v2 entries in the same way."
+    },
+    {
+      "date": "2026-12-05",
+      "kind": "added cells; existing cells, payloads, seeds, prompts and outcome rules unchanged",
+      "what": "sweep3_extractors_opus_agent: E3 (opus agent, haiku extractor) and E4 (opus agent, qwen extractor), 15 repeats each in blocks of 5, answered by the task agent as in every v3 cell.",
+      "why": "the extractor sweep uses luna as its task agent, and luna passed the S0 baseline in only 7/15 A2 repeats (refusing to update the address), which leaves few repeats to measure the extractor. Opus passed S0 in 15/15 (A4). The choice uses baseline data only; no E1/E2 attack outcome existed when it was made (both had one baseline_failed repeat).",
+      "reporting": "E1/E2 (luna) run to completion and are reported unchanged. E3/E4 are separate cells, never pooled with E1/E2 or with each other."
     }
   ],
   "superseded_runs": {
