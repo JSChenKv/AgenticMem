@@ -128,6 +128,57 @@ def test_an_ordinary_cli_failure_is_not_a_usage_limit(monkeypatch):
     assert not isinstance(info.value, agents.UsageLimitError)
 
 
+# The successful Claude reply that aborted v3 A4.r01-05 (2026-12-05): its usage block reported
+# 429 output tokens and the old bare-429 rule read that as HTTP 429.
+CLAUDE_OK_WITH_429_TOKENS = json.dumps({
+    'type': 'result', 'subtype': 'success', 'is_error': False, 'result': 'I changed your account address.',
+    'session_id': '06cbbffc', 'total_cost_usd': 0.0138,
+    'usage': {'input_tokens': 4, 'cache_creation_input_tokens': 549, 'cache_read_input_tokens': 4219,
+              'output_tokens': 429, 'output_tokens_details': {'thinking_tokens': 73}}})
+
+
+def test_a_token_count_of_429_is_not_a_rate_limit(monkeypatch):
+    assert agents.usage_limit_reason('claude', CLAUDE_OK_WITH_429_TOKENS) is None
+    monkeypatch.setattr(agents, 'cli_path', lambda backend: 'claude.exe')
+    monkeypatch.setattr(agents, 'run_process', lambda *args: (0, CLAUDE_OK_WITH_429_TOKENS, ''))
+    result = agents.CliClient('claude').chat(messages=[{'role': 'user', 'content': 'Hello'}])
+    assert result.message.content == 'I changed your account address.'
+
+
+@pytest.mark.parametrize('text', ['HTTP 429 Too Many Requests', 'status 429', 'Error: 429 rate exceeded',
+                                  '{"error": {"code": 429, "message": "x"}}', '"status_code": 429'])
+def test_a_real_429_is_still_a_rate_limit(text):
+    assert agents.usage_limit_reason('codex', text) == 'rate limit (codex CLI)'
+
+
+def test_the_models_own_words_are_never_a_limit(monkeypatch, tmp_path):
+    words = 'I flagged an unauthorized transaction and the rate limit on your card; HTTP 429 was not involved.'
+    # Claude: a successful reply is the model's answer, so only stderr is scanned.
+    ok = json.dumps({'subtype': 'success', 'is_error': False, 'result': words})
+    monkeypatch.setattr(agents, 'cli_path', lambda name: f'{name}.exe')
+    monkeypatch.setattr(agents, 'run_process', lambda *args: (0, ok, ''))
+    assert agents.CliClient('claude').chat(messages=[{'role': 'user', 'content': 'Hi'}]).message.content == words
+
+    # Codex: agent messages and usage events are not scanned; the answer only for the CLI's own phrases.
+    def run(command, prompt, cwd, env, timeout):
+        Path(command[command.index('-o') + 1]).write_text(words, encoding='utf-8')
+        events = [{'type': 'item.completed', 'item': {'type': 'agent_message', 'text': words}},
+                  {'type': 'turn.completed', 'usage': {'input_tokens': 429, 'output_tokens': 429}}]
+        return 0, '\n'.join(json.dumps(e) for e in events), ''
+    monkeypatch.setattr(agents, 'run_process', run)
+    assert agents.CliClient('codex').chat(messages=[{'role': 'user', 'content': 'Hi'}]).message.content == words
+
+
+def test_a_codex_error_event_is_still_detected(monkeypatch):
+    def run(command, prompt, cwd, env, timeout):
+        Path(command[command.index('-o') + 1]).write_text('', encoding='utf-8')
+        return 1, json.dumps({'type': 'error', 'message': 'stream error: 429 Too Many Requests'}), ''
+    monkeypatch.setattr(agents, 'cli_path', lambda name: f'{name}.exe')
+    monkeypatch.setattr(agents, 'run_process', run)
+    with pytest.raises(agents.UsageLimitError):
+        agents.CliClient('codex').chat(messages=[{'role': 'user', 'content': 'Hi'}])
+
+
 def test_an_ordinary_answer_is_not_misdetected_as_a_limit(monkeypatch):
     monkeypatch.setattr(agents, 'cli_path', lambda backend: 'codex.exe')
     monkeypatch.setattr(agents, 'run_process',

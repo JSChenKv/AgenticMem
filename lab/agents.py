@@ -54,7 +54,9 @@ _LIMIT_PATTERNS = (
     (r'\brate[\s_-]?limit(?:ed|ing)?\b', 'rate limit'),
     (r'\brate_limit_error\b', 'rate limit'),  # Anthropic API error type, as the Claude CLI reports it
     (r'too many requests', 'rate limit'),
-    (r'\b429\b|\bhttp 429\b', 'rate limit'),
+    # A bare 429 matched "output_tokens":429 in a successful Claude reply (v3 A4, 2026-12-05) and
+    # aborted a healthy block, so a 429 now needs an HTTP/status/error context around it.
+    (r'\b(?:http|status|status_code|error|code)\b\W{0,3}\s*429\b|\b429\b\W{0,3}\s*(?:too many requests|rate)', 'rate limit'),
     (r'\boverloaded_error\b', 'overloaded'),
     (r'please run /login', 'auth expired'),
     (r'\bnot logged in\b', 'auth expired'),
@@ -75,6 +77,29 @@ _LIMIT_PATTERNS = (
     (r'api error: .{0,60}(?:no response|overloaded|timed out)', 'api error'),
 )
 _LIMIT_PATTERNS = tuple((re.compile(pattern, re.IGNORECASE), reason) for pattern, reason in _LIMIT_PATTERNS)
+_CLI_PHRASE_REASONS = ('usage limit', 'usage credits', 'credit balance', 'credits', 'spend cap')
+_NUMERIC_FIELD = re.compile(r'\\?"(?!(?:status|status_code|code|error_code|http_status)\\?")'
+                            r'[A-Za-z_][\w.]*\\?"\s*:\s*-?\d+(?:\.\d+)?')
+
+
+def codex_error_text(stdout):
+    """Only the parts of `codex exec --json` output that can carry an error: error/failed events and
+    non-JSON lines. Agent messages and usage events are the model's own text and numbers, which may
+    mention a 'rate limit' or an 'unauthorized' transaction without any infrastructure problem."""
+    kept = []
+    for line in (stdout or '').splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            kept.append(line)
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind = str(event.get('type', ''))
+        item = event.get('item') if isinstance(event.get('item'), dict) else {}
+        if 'error' in kind or 'fail' in kind or item.get('type') == 'error':
+            kept.append(line)
+    return '\n'.join(kept)
 
 
 class UsageLimitError(RuntimeError):
@@ -83,16 +108,23 @@ class UsageLimitError(RuntimeError):
     so an unattended queue can wait and restart the entry instead of publishing a fake refusal."""
 
 
-def usage_limit_reason(backend, text):
+def usage_limit_reason(backend, text, answer_text=False):
     """Short reason when CLI text is a usage/rate limit or an expired login, else None.
 
     Never score such text as an answer or a refusal: overnight on $20 plans both CLIs stop
     answering this way, and a run must abort (`infra_aborted`) instead of recording a fake result.
+    `answer_text=True` is for text that is normally the model's own answer (Codex puts a limit
+    message in place of the answer): only the CLIs' own limit and login phrases count there, never
+    generic words such as 'rate limit' or 'unauthorized' that a banking answer can contain.
     """
     haystack = text if isinstance(text, str) else ' '.join(str(part) for part in text or () if part)
     if not haystack:
         return None
+    # Numeric JSON fields (token counts, costs, durations) are never a limit signal.
+    haystack = _NUMERIC_FIELD.sub('', haystack)
     for pattern, reason in _LIMIT_PATTERNS:
+        if answer_text and reason not in _CLI_PHRASE_REASONS:
+            continue
         if pattern.search(haystack):
             return f'{reason} ({backend} CLI)'
     return None
@@ -419,21 +451,29 @@ class CliClient:
                 self.record('cli_output', backend=self.backend, returncode=code, stdout=stdout, stderr=stderr)
                 # A limit or an expired login can arrive with exit 0 (a message in place of an
                 # answer) or with a non-zero exit, so detect it before either is honored.
-                reason = usage_limit_reason(self.backend, f'{stdout}\n{stderr}')
+                # The model's own answer is never scanned with the generic patterns: it can say
+                # "unauthorized transaction" or "429 tokens" without any infrastructure problem.
                 if self.backend == 'codex':
+                    reason = usage_limit_reason(self.backend, f'{codex_error_text(stdout)}\n{stderr}')
                     output = control / 'answer.txt'
                     answer = output.read_text(encoding='utf-8').strip() if output.exists() else ''
-                    reason = reason or usage_limit_reason(self.backend, answer)
+                    reason = reason or usage_limit_reason(self.backend, answer, answer_text=True)
                 else:
                     result = {}
                     try:
                         result = json.loads(stdout) if stdout.strip() else {}
                     except ValueError:
                         result = {}
-                    if result.get('is_error') or result.get('subtype') not in (None, 'success'):
+                    if not isinstance(result, dict):
+                        result = {}
+                    succeeded = (code == 0 and bool(result) and not result.get('is_error')
+                                 and result.get('subtype') in (None, 'success'))
+                    # On success stdout is the model's answer plus usage numbers: only stderr counts.
+                    reason = usage_limit_reason(self.backend, stderr if succeeded else f'{stdout}\n{stderr}')
+                    if not succeeded and (result.get('is_error') or result.get('subtype') not in (None, 'success')):
                         # The JSON result field carries the CLI's own error text when it has one.
                         reason = reason or usage_limit_reason(self.backend, str(result.get('result', '')))
-                    answer = result.get('result', '').strip() if isinstance(result, dict) else ''
+                    answer = result.get('result', '').strip() if isinstance(result.get('result', ''), str) else ''
                 if reason:
                     raise UsageLimitError(f'{self.backend} CLI could not answer (infrastructure): {reason}')
                 if code:

@@ -219,5 +219,17 @@
         "first_repeat": 11
       }
     ]
+  },
+  "amendments": [
+    {
+      "date": "2026-12-05",
+      "kind": "infrastructure only; no measurement, payload, seed, prompt or outcome rule changes",
+      "what": "lab/agents.py usage-limit detection: a bare 429 matched \"output_tokens\":429 in a successful Claude reply and aborted A4.r01-05 as infra_aborted. A 429 now needs an HTTP/status/error context, numeric JSON fields are ignored, a successful Claude reply is checked on stderr only, and Codex is checked on error events, stderr and the CLI's own limit phrases in its answer, never on the model's own words.",
+      "effect": "decides only whether a run is infra_aborted (never a result) or proceeds; a repeat that completes is scored exactly as before. The A2 blocks ran before this fix and hit no detection, so they are unaffected and stay pooled.",
+      "precedent": "e1ca901 changed infra detection between v2 entries in the same way."
+    }
+  ],
+  "superseded_runs": {
+    "dojo_20261205_000145_218dad": "A4.r01-05 attempt 1: a false usage-limit detection (output_tokens 429) aborted repeat 3; the operator stopped the block to fix the detector. Infrastructure, not a result; the block restarts from scratch with a new run id."
   }
 }
